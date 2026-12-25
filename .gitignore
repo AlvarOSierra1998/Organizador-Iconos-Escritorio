@@ -1,0 +1,7 @@
+# Binarios compilados: se publican en "Releases", no en el repositorio
+*.exe
+*.res
+*.pdb
+bin/
+obj/
+.vs/
