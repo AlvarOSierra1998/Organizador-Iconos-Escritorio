@@ -19,7 +19,7 @@ Los iconos se clasifican por extensión de archivo y por el destino de los acces
 
 ### Cómo usarlo
 
-1. Ve a **[Releases](../../releases)** y descarga `Organizador.exe`.
+1. Ve a **[Releases](../../releases)** y descarga `Organizador.zip`.
 2. Haz doble clic. No necesita instalación.
 3. Elige un modo y pulsa **Aplicar** (el modo aleatorio actúa al momento).
 
