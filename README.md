@@ -27,6 +27,8 @@ Los iconos se clasifican por extensión de archivo y por el destino de los acces
 
 ### ⚠️ Aviso sobre VirusTotal / antivirus
 
+Esta app esta realizada con claude asi que es segura, pero aun asi es importante lo siguiente:
+
 Si subes el `.exe` a VirusTotal verás algunas detecciones (en mis pruebas, unas 4 de 69). **Es una opinión mía basada en cómo funcionan esas detecciones, no una garantía:** creo que son falsos positivos, y te explico por qué para que puedas comprobarlo tú mismo.
 
 - **Son detecciones genéricas, no virus concretos.** Los avisos son del tipo `ML.Attribute`, `moderate.ml.score` o `Trojan.Gen`: son motores de aprendizaje automático que dicen "se parece a algo sospechoso". Ninguno identifica un malware conocido.
@@ -88,6 +90,8 @@ Icons are classified by file extension and by the target of shortcuts.
 **Requirements:** Windows 10 or 11 (uses .NET Framework 4.x, which is already included). Primary monitor only. Run it normally, **not** as administrator. The interface is currently in Spanish.
 
 ### ⚠️ Note about VirusTotal / antivirus
+
+This app was built with Claude, so it is safe—even so, the following is important:
 
 If you upload the `.exe` to VirusTotal you will see a few detections (about 4 out of 69 in my tests). **This is my own assessment based on how these detections work, not a guarantee:** I believe they are false positives, and I explain why so you can check it yourself.
 
