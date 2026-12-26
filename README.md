@@ -13,6 +13,9 @@ Programa para Windows que ordena los iconos del escritorio con un clic. Muestra 
 - **Organizar aleatorio:** coloca todos los iconos en orden aleatorio, juntos y sin huecos, empezando arriba a la izquierda.
 - **Organizar cuadrícula:** marcas zonas de la cuadrícula (arrastrando o haciendo clic en cada recuadro) y todos los iconos se colocan ahí.
 - **Organizar por bloques:** eliges una categoría (Imágenes, Carpetas, Programas, Documentos, Juegos, Navegadores, Otros) y marcas sus huecos. Los huecos libres salen en azul y, si intentas usar uno ocupado, parpadea en rojo.
+- **Orden de colocación:** en los modos cuadrícula y bloques puedes elegir cómo se ordenan los iconos (por nombre, fecha de creación, fecha de modificación, tamaño o tipo de archivo, ascendente o descendente). Cada categoría tiene su propio criterio: por ejemplo, los PDF por nombre y las imágenes por fecha. Los huecos marcados se rellenan **de izquierda a derecha y de arriba hacia abajo**, y cada hueco muestra su número; al pasar el ratón ves qué icono irá ahí.
+- **Una pantalla, un botón:** a la izquierda de la cuadrícula aparece un botón por cada pantalla conectada (2, 3, 4 o las que tengas, iguales o de distinto tamaño). Al pulsar uno, la cuadrícula pasa a ser la de esa pantalla, con su resolución, su escala de Windows (100 %, 125 %, 150 %…), su barra de tareas y el tamaño de tus iconos, y **solo se organizan los iconos de esa pantalla**. No hace falta arrastrar la ventana. Si conectas o desconectas un monitor o cambias la resolución, se actualiza sola.
+- **Interfaz sencilla y a color:** cabecera oscura, botones grandes, pasos numerados (1 · pantalla, 2 · modo, 3 · huecos, 4 · Aplicar) y un color distinto para cada categoría.
 - **Deshacer:** restaura la disposición anterior (mientras la ventana siga abierta).
 
 Los iconos se clasifican por extensión de archivo y por el destino de los accesos directos.
@@ -23,7 +26,7 @@ Los iconos se clasifican por extensión de archivo y por el destino de los acces
 2. Haz doble clic. No necesita instalación.
 3. Elige un modo y pulsa **Aplicar** (el modo aleatorio actúa al momento).
 
-**Requisitos:** Windows 10 u 11 (usa .NET Framework 4.x, que ya viene incluido). Solo funciona con el monitor principal. Ejecútalo con normalidad, **sin** "Ejecutar como administrador".
+**Requisitos:** Windows 10 u 11 (usa .NET Framework 4.x, que ya viene incluido). Funciona con varios monitores. Ejecútalo con normalidad, **sin** "Ejecutar como administrador".
 
 ### ⚠️ Aviso sobre VirusTotal / antivirus
 
@@ -56,9 +59,10 @@ Descarga el repositorio y ejecuta `compilar.bat` (Windows). Se genera `Organizad
 
 ### Limitaciones conocidas
 
-- Solo el monitor principal.
+- En monitores con una escala distinta a la principal, la ventana puede verse algo borrosa (Windows la reescala); la cuadrícula se calcula igualmente con la resolución real de cada pantalla.
 - El "Deshacer" se pierde al cerrar la ventana.
 - Windows puede reajustar los iconos si cambias la resolución o si reactivas "Organizar automáticamente".
+- Si cambias la escala de Windows con el programa abierto y la cuadrícula no coincide, ciérralo y ábrelo de nuevo.
 
 ### Licencia
 
@@ -75,6 +79,9 @@ A Windows program that tidies up your desktop icons with one click. It shows a s
 - **Random layout:** places all icons in random order, packed together with no gaps, starting at the top left.
 - **Grid layout:** you mark areas of the grid (by dragging or clicking each cell) and all icons are placed there.
 - **Block layout:** pick a category (Images, Folders, Programs, Documents, Games, Browsers, Other) and mark its cells. Free cells show in blue; if you try to use an occupied one, it flashes red.
+- **Placement order:** in grid and block modes you can choose how icons are sorted (by name, creation date, modified date, size or file type, ascending or descending). Each category has its own criterion: for example, PDFs by name and images by date. Marked cells are filled **left to right, top to bottom**, each cell shows its number, and hovering over it tells you which icon will go there.
+- **One screen, one button:** to the left of the grid there is one button per connected screen (2, 3, 4 or however many you have, of the same or different sizes). Pressing one turns the grid into that screen's grid, with its resolution, Windows display scale (100%, 125%, 150%…), taskbar and your icon size, and **only the icons on that screen are organized**. No need to drag the window. If you plug or unplug a monitor or change the resolution, it updates itself.
+- **Simple, colourful interface:** dark header, large buttons, numbered steps (1 · screen, 2 · mode, 3 · cells, 4 · Apply) and a different colour for each category.
 - **Undo:** restores the previous layout (while the window stays open).
 
 Icons are classified by file extension and by the target of shortcuts.
@@ -85,7 +92,7 @@ Icons are classified by file extension and by the target of shortcuts.
 2. Double-click it. No installation needed.
 3. Pick a mode and press **Aplicar** ("Apply"). The random mode acts immediately.
 
-**Requirements:** Windows 10 or 11 (uses .NET Framework 4.x, which is already included). Primary monitor only. Run it normally, **not** as administrator. The interface is currently in Spanish.
+**Requirements:** Windows 10 or 11 (uses .NET Framework 4.x, which is already included). Works with multiple monitors. Run it normally, **not** as administrator. The interface is currently in Spanish.
 
 ### ⚠️ Note about VirusTotal / antivirus
 
@@ -118,9 +125,10 @@ Download the repository and run `compilar.bat` (Windows). `Organizador.exe` is c
 
 ### Known limitations
 
-- Primary monitor only.
+- On monitors with a different scale than the main one, the window may look slightly blurry (Windows rescales it); the grid is still calculated from each screen's real resolution.
 - Undo is lost when the window is closed.
 - Windows may rearrange icons if you change resolution or turn "Auto arrange" back on.
+- If you change the Windows display scale while the program is open and the grid doesn't match, close and reopen it.
 
 ### License
 

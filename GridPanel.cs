@@ -17,6 +17,8 @@ namespace Organizador
         public bool[] HasIcon;    // hay un icono ahora mismo en ese hueco
         public bool[] Flash;      // parpadeo rojo (intento de colocar en hueco ocupado)
         public int Active = -1;
+        public int[] Rank;        // nº de orden (1, 2, 3...) que tendrá cada hueco marcado
+        public string[] Labels;   // nombre del icono que irá en cada hueco marcado
 
         /// <summary>Rectángulo en celdas (X,Y,ancho,alto) y si la acción es borrar.</summary>
         public event Action<Rectangle, bool> CellsPicked;
@@ -24,6 +26,8 @@ namespace Organizador
         float cw = 1, ch = 1, ox, oy;
         bool dragging, eraseMode;
         Point startCell, curCell;
+        ToolTip tip = new ToolTip();
+        int lastTipCell = -1;
 
         public GridPanel()
         {
@@ -90,9 +94,31 @@ namespace Organizador
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (!dragging) return;
+            if (!dragging)
+            {
+                int cell = -1;
+                if (Owner != null && Inside(e.X, e.Y))
+                {
+                    Point p = CellAt(e.X, e.Y);
+                    cell = p.Y * Cols + p.X;
+                }
+                if (cell != lastTipCell)
+                {
+                    lastTipCell = cell;
+                    string txt = (cell >= 0 && Labels != null && cell < Labels.Length) ? Labels[cell] : null;
+                    tip.SetToolTip(this, txt ?? "");
+                }
+                return;
+            }
             Point c = CellAt(e.X, e.Y);
             if (c != curCell) { curCell = c; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            lastTipCell = -1;
+            tip.SetToolTip(this, "");
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -123,18 +149,18 @@ namespace Organizador
             if (Owner == null || Owner.Length != Cols * Rows) return;
 
             RectangleF screen = new RectangleF(ox - 8, oy - 8, cw * Cols + 16, ch * Rows + 16);
-            using (Brush b = new SolidBrush(Color.FromArgb(240, 243, 248)))
+            using (Brush b = new SolidBrush(Color.FromArgb(226, 232, 242)))
                 g.FillRectangle(b, screen);
-            using (Pen p = new Pen(Color.FromArgb(40, 40, 40), 2.5f))
+            using (Pen p = new Pen(Color.FromArgb(30, 41, 59), 3f))
                 g.DrawRectangle(p, screen.X, screen.Y, screen.Width, screen.Height);
 
             float rad = Math.Min(cw, ch) * 0.13f;
             Color activeFill = Color.FromArgb(130, 200, 255);
             Color activeLine = Color.FromArgb(25, 118, 210);
 
-            using (Pen grid = new Pen(Color.FromArgb(150, 150, 160), 1f))
+            using (Pen grid = new Pen(Color.FromArgb(176, 186, 204), 1f))
             using (StringFormat sf = new StringFormat())
-            using (Font letter = new Font("Segoe UI", Math.Max(6f, Math.Min(cw, ch) * 0.28f), FontStyle.Bold, GraphicsUnit.Pixel))
+            using (Font letter = new Font("Segoe UI", Math.Max(6f, Math.Min(cw, ch) * 0.26f), FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 sf.Alignment = StringAlignment.Center;
                 sf.LineAlignment = StringAlignment.Center;
@@ -146,7 +172,7 @@ namespace Organizador
                         int i = row * Cols + col;
                         RectangleF rc = new RectangleF(ox + col * cw + 1.5f, oy + row * ch + 1.5f, cw - 3f, ch - 3f);
                         Color fill = Color.White;
-                        Color line = Color.FromArgb(150, 150, 160);
+                        Color line = Color.FromArgb(176, 186, 204);
                         int o = Owner[i];
 
                         if (Flash != null && Flash[i]) { fill = Color.FromArgb(225, 60, 60); line = Color.FromArgb(150, 20, 20); }
@@ -160,8 +186,8 @@ namespace Organizador
                             using (Pen p = new Pen(line, 1.2f)) g.DrawPath(p, path);
                         }
 
-                        if (o >= 0 && o < Cats.Count && o != Active && cw > 22)
-                            g.DrawString(Cats.Names[o].Substring(0, 1), letter, Brushes.White, rc, sf);
+                        if (o != -1 && Rank != null && Rank[i] > 0 && cw > 20)
+                            g.DrawString(Rank[i].ToString(), letter, (o == Active) ? Brushes.Navy : Brushes.White, rc, sf);
 
                         if (HasIcon != null && HasIcon[i] && rad >= 2f)
                         {

@@ -35,6 +35,19 @@ namespace Organizador
         };
     }
 
+    /// <summary>Una pantalla conectada (coordenadas reales, en píxeles).</summary>
+    public class MonitorInfo
+    {
+        public IntPtr Handle;
+        public int Number;          // el número que Windows le da en Configuración › Pantalla
+        public bool Primary;
+        public int Width, Height;
+        public int ScalePct;
+        public Rectangle Bounds;    // en coordenadas del escritorio (origen = esquina del escritorio virtual)
+        public Rectangle Work;      // zona útil (sin la barra de tareas)
+        public string Label;
+    }
+
     public class DesktopItem
     {
         public int Index;
@@ -44,17 +57,35 @@ namespace Organizador
         public int Col;
         public int Row;
         public IntPtr Pidl;
+
+        // Datos del archivo real (para poder ordenar)
+        public string Path = "";
+        public string Ext = "";
+        public DateTime Created;
+        public DateTime Modified;
+        public long Size;
+        public bool HasMeta;       // false en iconos del sistema (Este equipo, Papelera...)
+        public bool OnMonitor;     // el icono está dentro de la pantalla que se está organizando
     }
 
     public class DesktopSnapshot
     {
         public object View;   // IFolderView2 del escritorio
-        public List<DesktopItem> Items = new List<DesktopItem>();
+        public List<DesktopItem> Items = new List<DesktopItem>();     // iconos que se van a organizar (los de la pantalla actual, o todos)
+        public List<DesktopItem> AllItems = new List<DesktopItem>();  // todos los iconos del escritorio, de todas las pantallas
         public int Cols, Rows;     // tamaño de la cuadrícula (huecos)
         public int SX, SY;         // separación entre iconos en píxeles
         public int BaseX, BaseY;   // origen de la cuadrícula dentro del ListView
         public bool AutoArrange;
         public bool Visible;
+        public int PhysW, PhysH;   // resolución real de la pantalla principal
+        public int ScalePct;       // escala de Windows (100, 125, 150...)
+        public List<MonitorInfo> Monitors = new List<MonitorInfo>();
+        public MonitorInfo Monitor;  // la pantalla que se está organizando
+        public string MonitorLabel; // por ejemplo: "Pantalla 2 · 1920×1080 · 100%"
+        public int MonitorCount;
+        public Rectangle MonBounds; // la pantalla actual, en coordenadas del escritorio
+        public string GeoKey;      // huella de la geometría, para detectar cambios
 
         public Point CellToPos(int col, int row)
         {

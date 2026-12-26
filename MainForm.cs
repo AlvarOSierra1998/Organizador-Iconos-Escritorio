@@ -2,12 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Organizador
 {
     public class MainForm : Form
     {
         const int MODE_NONE = 0, MODE_GRID = 1, MODE_BLOCKS = 2;
+        const int SLOT_GRID = Cats.Count; // ajustes de orden del modo cuadrícula (los de bloques usan 0..6)
+
+        // ---- paleta
+        static readonly Color Bg = Color.FromArgb(241, 245, 249);
+        static readonly Color Navy = Color.FromArgb(30, 41, 59);
+        static readonly Color Slate = Color.FromArgb(51, 65, 85);
+        static readonly Color Muted = Color.FromArgb(100, 116, 139);
+        static readonly Color Line = Color.FromArgb(203, 213, 225);
+        static readonly Color Blue = Color.FromArgb(37, 99, 235);
+        static readonly Color Teal = Color.FromArgb(13, 148, 136);
+        static readonly Color Amber = Color.FromArgb(217, 119, 6);
+        static readonly Color Green = Color.FromArgb(22, 163, 74);
 
         class Placement
         {
@@ -16,79 +29,169 @@ namespace Organizador
         }
 
         GridPanel grid;
-        Panel pnlRight;
-        Label lblStatus;
-        Button btnRandom, btnGrid, btnBlocks, btnApply, btnClear, btnUndo;
-        Button[] catBtns = new Button[Cats.Count];
+        Panel pnlRight, pnlLeft, sortBar;
+        FlowLayoutPanel monFlow;
+        Label lblStatus, lblSort, lblMonitor;
+        ComboBox cmbKey, cmbDir;
+        UiButton btnRandom, btnGrid, btnBlocks, btnApply, btnClear, btnUndo;
+        UiButton[] catBtns = new UiButton[Cats.Count];
         LinkLabel lnkSettings;
         ContextMenuStrip menu;
-        Timer flashTimer;
+        Timer flashTimer, geoTimer;
 
         DesktopSnapshot snap;
+        int monitorNumber = 0;   // pantalla elegida (0 = la principal, hasta que se elija otra)
+        string monSig;
         int mode = MODE_NONE;
         int active = -1;
         int[] owner;
         int[] cellMask;
+        int[] rank;
+        string[] labels;
         bool[] blocked;
         bool[] hasIcon;
         int[] catCount = new int[Cats.Count];
+        int[] sortKey = new int[Cats.Count + 1];
+        bool[] sortDesc = new bool[Cats.Count + 1];
+        bool updatingSort, checkingGeo;
         Dictionary<string, Point> undo;
         string pendingNote;
         Random rnd = new Random();
-        Font fontBold;
-
-        static readonly Color Ink = Color.FromArgb(30, 30, 30);
-        static readonly Color ModeOn = Color.FromArgb(190, 220, 250);
 
         public MainForm()
         {
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 10F);
-            fontBold = new Font(Font, FontStyle.Bold);
             Text = "Organizador de iconos del escritorio";
-            ClientSize = new Size(1120, 740);
-            MinimumSize = new Size(860, 580);
+            ClientSize = new Size(1260, 800);
+            MinimumSize = new Size(1040, 660);
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.White;
+            BackColor = Bg;
 
-            // --- cuadrícula (centro)
+            sortKey[SLOT_GRID] = Sorter.ByCategory; // por defecto: agrupado por categoría y luego por nombre
+
+            BuildLayout();
+
+            flashTimer = new Timer();
+            flashTimer.Interval = 550;
+            flashTimer.Tick += delegate
+            {
+                flashTimer.Stop();
+                if (grid.Flash != null) Array.Clear(grid.Flash, 0, grid.Flash.Length);
+                grid.Invalidate();
+            };
+
+            // Reajuste automático cuando cambian las pantallas (resolución, escala, monitores conectados, barra de tareas)
+            geoTimer = new Timer();
+            geoTimer.Interval = 600;
+            geoTimer.Tick += delegate { geoTimer.Stop(); CheckGeometry(); };
+            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            Activated += delegate { CheckGeometry(); };
+
+            Shown += delegate { Reload(); };
+        }
+
+        // ------------------------------------------------------------------ construcción de la interfaz
+
+        void BuildLayout()
+        {
+            // --- centro: tarjeta blanca con los pasos y la cuadrícula
+            Panel center = new Panel();
+            center.Dock = DockStyle.Fill;
+            center.Padding = new Padding(6, 6, 6, 10);
+            center.BackColor = Bg;
+
+            Panel card = new Panel();
+            card.Dock = DockStyle.Fill;
+            card.BackColor = Color.White;
+            card.Padding = new Padding(14, 8, 14, 14);
+            card.Paint += PaintBorder;
+
+            Label steps = new Label();
+            steps.Dock = DockStyle.Top;
+            steps.Height = 34;
+            steps.TextAlign = ContentAlignment.MiddleLeft;
+            steps.ForeColor = Muted;
+            steps.Text = "1 · Elige la pantalla      2 · Elige un modo      3 · Marca los huecos      4 · Pulsa Aplicar";
+
             grid = new GridPanel();
             grid.Dock = DockStyle.Fill;
             grid.CellsPicked += OnCellsPicked;
 
-            // --- panel derecho: categorías (solo en modo bloques)
+            card.Controls.Add(grid);
+            card.Controls.Add(steps);
+            center.Controls.Add(card);
+
+            // --- izquierda: pantallas
+            pnlLeft = new Panel();
+            pnlLeft.Dock = DockStyle.Left;
+            pnlLeft.Width = 262;
+            pnlLeft.Padding = new Padding(14, 6, 6, 10);
+            pnlLeft.BackColor = Bg;
+
+            Label monTitle = SectionLabel("PANTALLAS");
+            monFlow = new FlowLayoutPanel();
+            monFlow.Dock = DockStyle.Fill;
+            monFlow.FlowDirection = FlowDirection.TopDown;
+            monFlow.WrapContents = false;
+            monFlow.AutoScroll = true;
+            Label monTip = new Label();
+            monTip.Dock = DockStyle.Bottom;
+            monTip.Height = 74;
+            monTip.ForeColor = Muted;
+            monTip.Font = new Font(Font.FontFamily, 9f);
+            monTip.Text = "Pulsa la pantalla cuyos iconos quieres ordenar. Solo se tocarán los iconos de esa pantalla.";
+            pnlLeft.Controls.Add(monFlow);
+            pnlLeft.Controls.Add(monTip);
+            pnlLeft.Controls.Add(monTitle);
+
+            // --- derecha: categorías (solo en modo bloques)
             pnlRight = new Panel();
             pnlRight.Dock = DockStyle.Right;
-            pnlRight.Width = 250;
-            pnlRight.Padding = new Padding(10);
+            pnlRight.Width = 270;
+            pnlRight.Padding = new Padding(6, 6, 14, 10);
+            pnlRight.BackColor = Bg;
             pnlRight.Visible = false;
-            FlowLayoutPanel fl = new FlowLayoutPanel();
-            fl.Dock = DockStyle.Fill;
-            fl.FlowDirection = FlowDirection.TopDown;
-            fl.WrapContents = false;
-            fl.AutoScroll = true;
+            Label catTitle = SectionLabel("CATEGORÍAS");
+            FlowLayoutPanel catFlow = new FlowLayoutPanel();
+            catFlow.Dock = DockStyle.Fill;
+            catFlow.FlowDirection = FlowDirection.TopDown;
+            catFlow.WrapContents = false;
+            catFlow.AutoScroll = true;
             for (int c = 0; c < Cats.Count; c++)
             {
-                Button b = MakeButton(Cats.Names[c], 215);
+                UiButton b = new UiButton();
+                b.Text = Cats.Names[c];
+                b.Accent = Cats.Colors[c];
+                b.Stripe = Cats.Colors[c];
+                b.SubRight = true;
+                b.Width = 242;
+                b.Height = 48;
+                b.Margin = new Padding(0, 0, 0, 8);
                 b.Tag = c;
-                b.Height = 46;
                 b.Click += OnCategoryClick;
                 catBtns[c] = b;
-                fl.Controls.Add(b);
+                catFlow.Controls.Add(b);
             }
-            pnlRight.Controls.Add(fl);
+            pnlRight.Controls.Add(catFlow);
+            pnlRight.Controls.Add(catTitle);
 
-            // --- barra inferior
+            // --- abajo: mensajes y acciones
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 66;
-            bottom.Padding = new Padding(12, 8, 12, 8);
-            bottom.BackColor = Color.FromArgb(246, 247, 250);
+            bottom.Height = 76;
+            bottom.Padding = new Padding(16, 10, 16, 10);
+            bottom.BackColor = Color.White;
+            bottom.Paint += delegate (object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Line)) e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0);
+            };
 
             lblStatus = new Label();
             lblStatus.Dock = DockStyle.Fill;
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+            lblStatus.ForeColor = Slate;
             lblStatus.AutoEllipsis = true;
 
             FlowLayoutPanel actions = new FlowLayoutPanel();
@@ -96,10 +199,11 @@ namespace Organizador
             actions.AutoSize = true;
             actions.FlowDirection = FlowDirection.LeftToRight;
             actions.WrapContents = false;
-            btnUndo = MakeButton("Deshacer", 120);
-            btnClear = MakeButton("Limpiar selección", 170);
-            btnApply = MakeButton("Aplicar", 130);
-            btnApply.Font = fontBold;
+            actions.BackColor = Color.White;
+            btnUndo = new UiButton(); btnUndo.Text = "Deshacer"; btnUndo.Accent = Slate; btnUndo.Width = 120;
+            btnClear = new UiButton(); btnClear.Text = "Limpiar selección"; btnClear.Accent = Slate; btnClear.Width = 176;
+            btnApply = new UiButton(); btnApply.Text = "Aplicar"; btnApply.Accent = Green; btnApply.Filled = true; btnApply.Width = 150;
+            foreach (UiButton b in new UiButton[] { btnUndo, btnClear, btnApply }) b.Margin = new Padding(6, 3, 0, 3);
             btnUndo.Click += delegate { DoUndo(); };
             btnClear.Click += delegate { ClearSelection(); };
             btnApply.Click += delegate { Apply(); };
@@ -109,41 +213,112 @@ namespace Organizador
             bottom.Controls.Add(lblStatus);
             bottom.Controls.Add(actions);
 
-            // --- botones de modo (como en el diseño)
-            FlowLayoutPanel toolbar = new FlowLayoutPanel();
+            // --- barra de orden (aparece al elegir cuadrícula o bloques)
+            sortBar = new Panel();
+            sortBar.Dock = DockStyle.Top;
+            sortBar.Height = 56;
+            sortBar.Visible = false;
+            sortBar.BackColor = Color.White;
+            sortBar.Paint += delegate (object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Line)) e.Graphics.DrawLine(p, 0, sortBar.Height - 1, sortBar.Width, sortBar.Height - 1);
+            };
+            FlowLayoutPanel sf = new FlowLayoutPanel();
+            sf.Dock = DockStyle.Fill;
+            sf.Padding = new Padding(16, 9, 8, 4);
+            sf.WrapContents = false;
+            sf.BackColor = Color.White;
+            lblSort = new Label();
+            lblSort.AutoSize = true;
+            lblSort.ForeColor = Slate;
+            lblSort.Margin = new Padding(0, 8, 8, 0);
+            lblSort.Text = "Ordenar por:";
+            cmbKey = new ComboBox();
+            cmbKey.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbKey.FlatStyle = FlatStyle.Flat;
+            cmbKey.Width = 240;
+            cmbKey.Margin = new Padding(0, 4, 10, 0);
+            cmbDir = new ComboBox();
+            cmbDir.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbDir.FlatStyle = FlatStyle.Flat;
+            cmbDir.Width = 230;
+            cmbDir.Margin = new Padding(0, 4, 0, 0);
+            cmbKey.SelectedIndexChanged += OnSortKeyChanged;
+            cmbDir.SelectedIndexChanged += OnSortDirChanged;
+            sf.Controls.Add(lblSort);
+            sf.Controls.Add(cmbKey);
+            sf.Controls.Add(cmbDir);
+            sortBar.Controls.Add(sf);
+
+            // --- botones de modo
+            Panel toolbar = new Panel();
             toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 64;
-            toolbar.Padding = new Padding(14, 8, 8, 4);
-            btnRandom = MakeButton("Organizar aleatorio", 200);
-            btnGrid = MakeButton("Organizar cuadrícula", 200);
-            btnBlocks = MakeButton("Organizar por bloques", 220);
+            toolbar.Height = 70;
+            toolbar.BackColor = Bg;
+            FlowLayoutPanel tf = new FlowLayoutPanel();
+            tf.Dock = DockStyle.Fill;
+            tf.Padding = new Padding(14, 10, 8, 6);
+            tf.WrapContents = false;
+            tf.BackColor = Bg;
+            btnRandom = new UiButton(); btnRandom.Text = "Organizar aleatorio"; btnRandom.Accent = Amber; btnRandom.Width = 220;
+            btnGrid = new UiButton(); btnGrid.Text = "Organizar cuadrícula"; btnGrid.Accent = Blue; btnGrid.Width = 220;
+            btnBlocks = new UiButton(); btnBlocks.Text = "Organizar por bloques"; btnBlocks.Accent = Teal; btnBlocks.Width = 240;
+            foreach (UiButton b in new UiButton[] { btnRandom, btnGrid, btnBlocks }) { b.Height = 48; b.Margin = new Padding(0, 0, 12, 0); }
             btnRandom.Click += delegate { RandomOrganize(); };
             btnGrid.Click += delegate { SetMode(MODE_GRID); };
             btnBlocks.Click += delegate { SetMode(MODE_BLOCKS); };
-            toolbar.Controls.Add(btnRandom);
-            toolbar.Controls.Add(btnGrid);
-            toolbar.Controls.Add(btnBlocks);
+            tf.Controls.Add(btnRandom);
+            tf.Controls.Add(btnGrid);
+            tf.Controls.Add(btnBlocks);
+            toolbar.Controls.Add(tf);
 
-            // --- cabecera: Ajustes + título
+            // --- cabecera oscura: Ajustes · título · pantalla actual
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
-            header.Height = 62;
+            header.Height = 76;
+            header.BackColor = Navy;
+            Panel titleBox = new Panel();
+            titleBox.Dock = DockStyle.Fill;
+            titleBox.BackColor = Navy;
             Label title = new Label();
             title.Text = "Organizador";
-            title.Dock = DockStyle.Fill;
-            title.TextAlign = ContentAlignment.MiddleCenter;
+            title.Dock = DockStyle.Top;
+            title.Height = 46;
+            title.TextAlign = ContentAlignment.BottomCenter;
+            title.ForeColor = Color.White;
             title.Font = new Font("Segoe UI", 22F, FontStyle.Bold);
+            Label sub = new Label();
+            sub.Text = "Ordena los iconos de tu escritorio en un clic";
+            sub.Dock = DockStyle.Fill;
+            sub.TextAlign = ContentAlignment.TopCenter;
+            sub.ForeColor = Color.FromArgb(148, 163, 184);
+            sub.Font = new Font("Segoe UI", 9.5F);
+            titleBox.Controls.Add(sub);
+            titleBox.Controls.Add(title);
+
             lnkSettings = new LinkLabel();
             lnkSettings.Text = "Ajustes";
             lnkSettings.Dock = DockStyle.Left;
-            lnkSettings.Width = 110;
+            lnkSettings.Width = 120;
             lnkSettings.TextAlign = ContentAlignment.MiddleCenter;
-            lnkSettings.LinkColor = Ink;
+            lnkSettings.LinkColor = Color.White;
+            lnkSettings.ActiveLinkColor = Color.FromArgb(186, 230, 253);
+            lnkSettings.BackColor = Navy;
             lnkSettings.LinkBehavior = LinkBehavior.HoverUnderline;
             lnkSettings.Cursor = Cursors.Hand;
             lnkSettings.Click += delegate { menu.Show(lnkSettings, new Point(0, lnkSettings.Height)); };
-            header.Controls.Add(title);
+
+            lblMonitor = new Label();
+            lblMonitor.Dock = DockStyle.Right;
+            lblMonitor.Width = 420;
+            lblMonitor.TextAlign = ContentAlignment.MiddleRight;
+            lblMonitor.Padding = new Padding(0, 0, 18, 0);
+            lblMonitor.ForeColor = Color.FromArgb(203, 213, 225);
+            lblMonitor.BackColor = Navy;
+
+            header.Controls.Add(titleBox);
             header.Controls.Add(lnkSettings);
+            header.Controls.Add(lblMonitor);
 
             menu = new ContextMenuStrip();
             menu.Items.Add("Deshacer último orden", null, delegate { DoUndo(); });
@@ -159,39 +334,106 @@ namespace Organizador
             });
 
             // el control central se añade primero; los de borde después (el último en añadirse acopla antes)
-            Controls.Add(grid);
+            Controls.Add(center);
             Controls.Add(pnlRight);
+            Controls.Add(pnlLeft);
             Controls.Add(bottom);
+            Controls.Add(sortBar);
             Controls.Add(toolbar);
             Controls.Add(header);
-
-            flashTimer = new Timer();
-            flashTimer.Interval = 550;
-            flashTimer.Tick += delegate
-            {
-                flashTimer.Stop();
-                if (grid.Flash != null) Array.Clear(grid.Flash, 0, grid.Flash.Length);
-                grid.Invalidate();
-            };
-
-            Shown += delegate { Reload(); };
         }
 
-        Button MakeButton(string text, int width)
+        static Label SectionLabel(string text)
         {
-            Button b = new Button();
-            b.Text = text;
-            b.Width = width;
-            b.Height = 42;
-            b.Margin = new Padding(6);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = Ink;
-            b.FlatAppearance.BorderSize = 1;
-            b.BackColor = Color.White;
-            b.ForeColor = Ink;
-            b.UseVisualStyleBackColor = false;
-            b.Cursor = Cursors.Hand;
-            return b;
+            Label l = new Label();
+            l.Text = text;
+            l.Dock = DockStyle.Top;
+            l.Height = 34;
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.ForeColor = Color.FromArgb(100, 116, 139);
+            l.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            return l;
+        }
+
+        void PaintBorder(object sender, PaintEventArgs e)
+        {
+            Control c = (Control)sender;
+            using (Pen p = new Pen(Line)) e.Graphics.DrawRectangle(p, 0, 0, c.Width - 1, c.Height - 1);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            base.OnFormClosed(e);
+        }
+
+        void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            // Este evento llega desde otro hilo
+            if (IsHandleCreated && !IsDisposed)
+                BeginInvoke(new MethodInvoker(delegate { geoTimer.Stop(); geoTimer.Start(); }));
+        }
+
+        // ------------------------------------------------------------------ pantallas
+
+        void BuildMonitorButtons()
+        {
+            if (snap == null) return;
+            string sig = "";
+            foreach (MonitorInfo m in snap.Monitors)
+                sig += m.Number + ":" + m.Width + "x" + m.Height + ":" + m.ScalePct + (m.Primary ? "P" : "") + ";";
+
+            if (sig != monSig)
+            {
+                monSig = sig;
+                monFlow.SuspendLayout();
+                List<Control> old = new List<Control>();
+                foreach (Control c in monFlow.Controls) old.Add(c);
+                monFlow.Controls.Clear();
+                foreach (Control c in old) c.Dispose();
+
+                // un botón por cada pantalla conectada
+                foreach (MonitorInfo m in snap.Monitors)
+                {
+                    UiButton b = new UiButton();
+                    b.Accent = Blue;
+                    b.Glyph = m.Number;
+                    b.Text = "Pantalla " + m.Number + (m.Primary ? "  ·  principal" : "");
+                    b.SubText = m.Width + "×" + m.Height + "  ·  escala " + m.ScalePct + "%";
+                    b.Width = 232;
+                    b.Height = 66;
+                    b.Margin = new Padding(0, 0, 0, 10);
+                    b.Tag = m.Number;
+                    b.Click += OnMonitorClick;
+                    monFlow.Controls.Add(b);
+                }
+                monFlow.ResumeLayout();
+            }
+
+            foreach (Control c in monFlow.Controls)
+            {
+                UiButton b = (UiButton)c;
+                b.Marked = ((int)b.Tag == snap.Monitor.Number);
+                b.Invalidate();
+            }
+        }
+
+        void OnMonitorClick(object sender, EventArgs e)
+        {
+            SelectMonitor((int)((UiButton)sender).Tag);
+        }
+
+        /// <summary>Cambia de pantalla: la cuadrícula pasa a ser la de esa pantalla y solo se tocarán sus iconos.</summary>
+        void SelectMonitor(int number)
+        {
+            if (snap != null && snap.Monitor != null && snap.Monitor.Number == number) return;
+            monitorNumber = number;
+            if (!LoadDesktop()) { UpdateUI(); return; }
+            if (mode == MODE_BLOCKS && (active < 0 || catCount[active] == 0)) active = FirstCategoryWithItems();
+            RefreshBlocked();
+            pendingNote = "Ahora trabajas en la Pantalla " + snap.Monitor.Number + " (" + snap.Monitor.Width + "×" + snap.Monitor.Height +
+                          "). Solo se organizarán sus iconos.";
+            UpdateUI();
         }
 
         // ------------------------------------------------------------------ carga
@@ -200,7 +442,7 @@ namespace Organizador
         {
             try
             {
-                snap = DesktopApi.Read();
+                snap = DesktopApi.Read(monitorNumber, false);
             }
             catch (Exception ex)
             {
@@ -208,22 +450,32 @@ namespace Organizador
                 MessageBox.Show(this, ex.Message, "No se pudo leer el escritorio", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
+            monitorNumber = snap.Monitor.Number;
 
             int n = snap.Cols * snap.Rows;
             owner = new int[n];
             for (int i = 0; i < n; i++) owner[i] = -1;
             cellMask = new int[n];
+            rank = new int[n];
+            labels = new string[n];
             blocked = new bool[n];
             hasIcon = new bool[n];
             Array.Clear(catCount, 0, catCount.Length);
             foreach (DesktopItem it in snap.Items)
             {
                 catCount[it.Cat]++;
+                if (!it.OnMonitor) continue;
                 int idx = it.Row * snap.Cols + it.Col;
                 cellMask[idx] |= 1 << it.Cat;
                 hasIcon[idx] = true;
             }
             grid.SetData(snap.Cols, snap.Rows, snap.SX, snap.SY, owner, blocked, hasIcon);
+            grid.Rank = rank;
+            grid.Labels = labels;
+
+            Text = "Organizador de iconos del escritorio   ·   " + snap.MonitorLabel;
+            lblMonitor.Text = snap.MonitorLabel + "  ·  cuadrícula " + snap.Cols + "×" + snap.Rows;
+            BuildMonitorButtons();
             return true;
         }
 
@@ -233,6 +485,27 @@ namespace Organizador
             if (mode == MODE_BLOCKS && (active < 0 || catCount[active] == 0)) active = FirstCategoryWithItems();
             RefreshBlocked();
             UpdateUI();
+        }
+
+        /// <summary>Si cambió algo en las pantallas (resolución, escala, monitores conectados, barra de tareas o tamaño
+        /// de iconos), vuelve a calcular la cuadrícula y reinicia la selección, que ya no sería válida.</summary>
+        void CheckGeometry()
+        {
+            if (snap == null || checkingGeo) return;
+            checkingGeo = true;
+            try
+            {
+                string key = DesktopApi.GeometryKey(monitorNumber);
+                if (key != null && key != snap.GeoKey)
+                {
+                    if (!LoadDesktop()) { UpdateUI(); return; }
+                    if (mode == MODE_BLOCKS && (active < 0 || catCount[active] == 0)) active = FirstCategoryWithItems();
+                    RefreshBlocked();
+                    pendingNote = "Tus pantallas cambiaron (resolución, escala, monitores o barra de tareas): cuadrícula actualizada.";
+                    UpdateUI();
+                }
+            }
+            finally { checkingGeo = false; }
         }
 
         int FirstCategoryWithItems()
@@ -255,7 +528,7 @@ namespace Organizador
 
         void OnCategoryClick(object sender, EventArgs e)
         {
-            active = (int)((Button)sender).Tag;
+            active = (int)((UiButton)sender).Tag;
             RefreshBlocked();
             UpdateUI();
         }
@@ -266,6 +539,104 @@ namespace Organizador
             for (int i = 0; i < owner.Length; i++) owner[i] = -1;
             RefreshBlocked();
             UpdateUI();
+        }
+
+        // ------------------------------------------------------------------ orden
+
+        int CurrentSlot()
+        {
+            if (mode == MODE_GRID) return SLOT_GRID;
+            if (mode == MODE_BLOCKS && active >= 0) return active;
+            return -1;
+        }
+
+        void OnSortKeyChanged(object sender, EventArgs e)
+        {
+            if (updatingSort) return;
+            int slot = CurrentSlot();
+            if (slot < 0 || cmbKey.SelectedIndex < 0) return;
+            sortKey[slot] = cmbKey.SelectedIndex;
+            updatingSort = true;
+            FillDirItems(sortKey[slot]);
+            cmbDir.SelectedIndex = sortDesc[slot] ? 1 : 0;
+            updatingSort = false;
+            ComputeOrder();
+            grid.Invalidate();
+            UpdateUI();
+        }
+
+        void OnSortDirChanged(object sender, EventArgs e)
+        {
+            if (updatingSort) return;
+            int slot = CurrentSlot();
+            if (slot < 0 || cmbDir.SelectedIndex < 0) return;
+            sortDesc[slot] = (cmbDir.SelectedIndex == 1);
+            ComputeOrder();
+            grid.Invalidate();
+            UpdateUI();
+        }
+
+        void FillDirItems(int key)
+        {
+            string[] d = Sorter.DirNames(key);
+            if (cmbDir.Items.Count != 2 || cmbDir.Items[0].ToString() != d[0])
+            {
+                cmbDir.Items.Clear();
+                cmbDir.Items.Add(d[0]);
+                cmbDir.Items.Add(d[1]);
+            }
+        }
+
+        void SyncSortBar()
+        {
+            int slot = CurrentSlot();
+            sortBar.Visible = slot >= 0;
+            if (slot < 0) return;
+
+            updatingSort = true;
+            int want = (mode == MODE_GRID) ? Sorter.KeyNames.Length : Sorter.KeyNames.Length - 1;
+            if (cmbKey.Items.Count != want)
+            {
+                cmbKey.Items.Clear();
+                for (int i = 0; i < want; i++) cmbKey.Items.Add(Sorter.KeyNames[i]);
+            }
+            cmbKey.SelectedIndex = Math.Min(sortKey[slot], want - 1);
+            FillDirItems(sortKey[slot]);
+            cmbDir.SelectedIndex = sortDesc[slot] ? 1 : 0;
+            lblSort.Text = (mode == MODE_GRID)
+                ? "Ordenar todos los iconos por:"
+                : "Ordenar «" + Cats.Names[slot] + "» por:";
+            updatingSort = false;
+        }
+
+        List<DesktopItem> SortedItems(List<DesktopItem> source, int slot)
+        {
+            List<DesktopItem> list = new List<DesktopItem>();
+            foreach (DesktopItem it in source)
+                if (slot == SLOT_GRID || it.Cat == slot) list.Add(it);
+            return Sorter.Sorted(list, sortKey[slot], sortDesc[slot]);
+        }
+
+        /// <summary>Calcula qué icono irá en cada hueco marcado (para los números y los avisos al pasar el ratón).</summary>
+        void ComputeOrder()
+        {
+            if (snap == null || owner == null) return;
+            Array.Clear(rank, 0, rank.Length);
+            for (int i = 0; i < labels.Length; i++) labels[i] = null;
+            ComputeOrderFor(Cats.All, SLOT_GRID);
+            for (int c = 0; c < Cats.Count; c++) ComputeOrderFor(c, c);
+        }
+
+        void ComputeOrderFor(int ownerValue, int slot)
+        {
+            List<int> cells = CellsOf(ownerValue);
+            if (cells.Count == 0) return;
+            List<DesktopItem> items = SortedItems(snap.Items, slot);
+            for (int k = 0; k < cells.Count && k < items.Count; k++)
+            {
+                rank[cells[k]] = k + 1;
+                labels[cells[k]] = (k + 1) + ".  " + items[k].Name;
+            }
         }
 
         // ------------------------------------------------------------------ selección de huecos
@@ -306,6 +677,7 @@ namespace Organizador
             for (int i = 0; i < blocked.Length; i++)
                 blocked[i] = (mode == MODE_BLOCKS) && IsBlocked(i, active, has);
             grid.Active = active;
+            ComputeOrder();
             grid.Invalidate();
         }
 
@@ -349,12 +721,12 @@ namespace Organizador
             return n;
         }
 
+        /// <summary>Huecos marcados en orden de lectura: de izquierda a derecha y de arriba hacia abajo.</summary>
         List<int> CellsOf(int cat)
         {
-            // Orden de lectura de Windows: de arriba abajo y luego de izquierda a derecha
             List<int> cells = new List<int>();
-            for (int col = 0; col < snap.Cols; col++)
-                for (int row = 0; row < snap.Rows; row++)
+            for (int row = 0; row < snap.Rows; row++)
+                for (int col = 0; col < snap.Cols; col++)
                 {
                     int idx = row * snap.Cols + col;
                     if (owner[idx] == cat) cells.Add(idx);
@@ -366,8 +738,11 @@ namespace Organizador
 
         void UpdateUI()
         {
-            btnGrid.BackColor = (mode == MODE_GRID) ? ModeOn : Color.White;
-            btnBlocks.BackColor = (mode == MODE_BLOCKS) ? ModeOn : Color.White;
+            SyncSortBar();
+            btnGrid.Filled = (mode == MODE_GRID);
+            btnBlocks.Filled = (mode == MODE_BLOCKS);
+            btnGrid.Invalidate();
+            btnBlocks.Invalidate();
             btnRandom.Enabled = snap != null;
             btnUndo.Enabled = undo != null;
 
@@ -376,11 +751,11 @@ namespace Organizador
             {
                 int cells = CountCells(c);
                 total += cells;
-                Button b = catBtns[c];
-                b.Text = Cats.Names[c] + "     " + cells + " / " + catCount[c];
+                UiButton b = catBtns[c];
+                b.SubText = cells + " / " + catCount[c];
                 b.Enabled = catCount[c] > 0;
-                b.BackColor = (active == c) ? Color.FromArgb(130, 200, 255) : Blend(Color.White, Cats.Colors[c], 0.18f);
-                b.Font = (active == c) ? fontBold : Font;
+                b.Marked = (active == c);
+                b.Invalidate();
             }
             int allCells = CountCells(Cats.All);
             btnApply.Enabled = (mode == MODE_GRID && allCells > 0) || (mode == MODE_BLOCKS && total > 0);
@@ -390,19 +765,17 @@ namespace Organizador
             if (snap == null)
                 text = "No se pudo leer el escritorio. Pulsa Ajustes › Releer escritorio.";
             else if (mode == MODE_NONE)
-                text = "Escritorio: " + snap.Items.Count + " iconos, cuadrícula de " + snap.Cols + " × " + snap.Rows +
+                text = "Pantalla " + snap.Monitor.Number + ": " + snap.Items.Count + " iconos, cuadrícula de " + snap.Cols + " × " + snap.Rows +
                        ". Elige un modo para empezar.";
             else if (mode == MODE_GRID)
-                text = "Arrastra o haz clic para marcar dónde irán tus " + snap.Items.Count + " iconos.  Marcados: " +
+                text = "Arrastra o haz clic para marcar dónde irán tus " + snap.Items.Count + " iconos (de izquierda a derecha y de arriba abajo).  Marcados: " +
                        allCells + " / " + snap.Items.Count + (allCells >= snap.Items.Count ? "  ✔" : "");
             else if (active >= 0)
-                text = Cats.Names[active] + ": marca huecos libres (azul). Si el hueco está ocupado se pone en rojo.  Marcados: " +
+                text = Cats.Names[active] + ": marca huecos libres (azul); rojo = ocupado.  Marcados: " +
                        CountCells(active) + " / " + catCount[active] + (CountCells(active) >= catCount[active] ? "  ✔" : "");
             else
-                text = "No hay iconos que organizar.";
+                text = "No hay iconos que organizar en esta pantalla.";
 
-            if (snap != null && !snap.Visible)
-                text = "⚠ Los iconos del escritorio están ocultos (clic derecho › Ver › Mostrar iconos del escritorio).  " + text;
             if (!string.IsNullOrEmpty(pendingNote))
             {
                 text = pendingNote + "   —   " + text;
@@ -411,19 +784,11 @@ namespace Organizador
             lblStatus.Text = text;
         }
 
-        static Color Blend(Color a, Color b, float t)
-        {
-            return Color.FromArgb(
-                (int)(a.R + (b.R - a.R) * t),
-                (int)(a.G + (b.G - a.G) * t),
-                (int)(a.B + (b.B - a.B) * t));
-        }
-
         // ------------------------------------------------------------------ acciones
 
         DesktopSnapshot ReadFresh()
         {
-            try { return DesktopApi.Read(); }
+            try { return DesktopApi.Read(monitorNumber, false); }
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, "No se pudo leer el escritorio", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -431,22 +796,17 @@ namespace Organizador
             }
         }
 
-        static int CompareItems(DesktopItem a, DesktopItem b)
-        {
-            if (a.Cat != b.Cat) return a.Cat.CompareTo(b.Cat);
-            return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
-        }
-
-        /// <summary>Organización rápida: todos los iconos, en orden aleatorio, pegados desde arriba a la izquierda.</summary>
+        /// <summary>Organización rápida: todos los iconos de la pantalla elegida, en orden aleatorio, pegados desde
+        /// arriba a la izquierda (de izquierda a derecha y de arriba hacia abajo).</summary>
         void RandomOrganize()
         {
             DesktopSnapshot s = ReadFresh();
             if (s == null) return;
             int n = s.Items.Count;
-            if (n == 0) { MessageBox.Show(this, "No hay iconos en el escritorio.", "Organizador"); return; }
+            if (n == 0) { MessageBox.Show(this, "No hay iconos en esta pantalla.", "Organizador"); return; }
             if (n > s.Cols * s.Rows)
             {
-                MessageBox.Show(this, "Hay " + n + " iconos y solo caben " + (s.Cols * s.Rows) + " en la pantalla.", "Organizador");
+                MessageBox.Show(this, "Hay " + n + " iconos y en esta pantalla solo caben " + (s.Cols * s.Rows) + ".", "Organizador");
                 return;
             }
 
@@ -461,8 +821,8 @@ namespace Organizador
             {
                 Placement m = new Placement();
                 m.Item = list[i];
-                m.Col = i / s.Rows;
-                m.Row = i % s.Rows;
+                m.Col = i % s.Cols;
+                m.Row = i / s.Cols;
                 moves.Add(m);
             }
             Commit(s, moves, "Organización rápida completada (" + n + " iconos).");
@@ -487,8 +847,7 @@ namespace Organizador
             if (mode == MODE_GRID)
             {
                 List<int> cells = CellsOf(Cats.All);
-                List<DesktopItem> items = new List<DesktopItem>(s.Items);
-                items.Sort(CompareItems);
+                List<DesktopItem> items = SortedItems(s.Items, SLOT_GRID);
                 if (cells.Count < items.Count)
                 {
                     MessageBox.Show(this,
@@ -505,9 +864,7 @@ namespace Organizador
                 {
                     List<int> cells = CellsOf(c);
                     if (cells.Count == 0) continue;
-                    List<DesktopItem> items = new List<DesktopItem>();
-                    foreach (DesktopItem it in s.Items) if (it.Cat == c) items.Add(it);
-                    items.Sort(CompareItems);
+                    List<DesktopItem> items = SortedItems(s.Items, c);
                     if (cells.Count < items.Count)
                         warn += "• " + Cats.Names[c] + ": " + cells.Count + " huecos para " + items.Count +
                                 " iconos (" + (items.Count - cells.Count) + " se quedarán donde están)\n";
@@ -519,7 +876,7 @@ namespace Organizador
                         "Organizador", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                     return;
             }
-            Commit(s, moves, "Listo: " + moves.Count + " iconos colocados.");
+            Commit(s, moves, "Listo: " + moves.Count + " iconos colocados en la Pantalla " + s.Monitor.Number + ".");
         }
 
         static void AddMove(List<Placement> moves, DesktopItem it, int cellIndex, int cols)
@@ -533,9 +890,10 @@ namespace Organizador
 
         void Commit(DesktopSnapshot s, List<Placement> moves, string note)
         {
-            List<string> keys = DesktopApi.Keys(s.Items);
+            // El deshacer guarda la posición de TODOS los iconos del escritorio (de todas las pantallas)
+            List<string> keys = DesktopApi.Keys(s.AllItems);
             undo = new Dictionary<string, Point>();
-            for (int i = 0; i < keys.Count; i++) undo[keys[i]] = s.Items[i].Pos;
+            for (int i = 0; i < keys.Count; i++) undo[keys[i]] = s.AllItems[i].Pos;
 
             DesktopApi.DisableAutoArrange(s);
             List<DesktopItem> its = new List<DesktopItem>();
@@ -559,16 +917,21 @@ namespace Organizador
         void DoUndo()
         {
             if (undo == null) return;
-            DesktopSnapshot s = ReadFresh();
-            if (s == null) return;
-            List<string> keys = DesktopApi.Keys(s.Items);
+            DesktopSnapshot s;
+            try { s = DesktopApi.Read(monitorNumber, true); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "No se pudo leer el escritorio", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            List<string> keys = DesktopApi.Keys(s.AllItems);
             DesktopApi.DisableAutoArrange(s);
             List<DesktopItem> its = new List<DesktopItem>();
             List<Point> pts = new List<Point>();
             for (int i = 0; i < keys.Count; i++)
             {
                 Point p;
-                if (undo.TryGetValue(keys[i], out p)) { its.Add(s.Items[i]); pts.Add(p); }
+                if (undo.TryGetValue(keys[i], out p)) { its.Add(s.AllItems[i]); pts.Add(p); }
             }
             try { DesktopApi.PlaceItems(s, its, pts); }
             catch (Exception ex)

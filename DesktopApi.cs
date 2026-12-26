@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -127,6 +128,39 @@ namespace Organizador
         [DllImport("ole32.dll")]
         static extern void CoTaskMemFree(IntPtr p);
 
+        [DllImport("user32.dll")]
+        static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")]
+        static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+        [DllImport("gdi32.dll")]
+        static extern int GetDeviceCaps(IntPtr hdc, int index);
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct MONITORINFOEX
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string szDevice;
+        }
+
+        delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref RECT r, IntPtr data);
+
+        [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)]
+        static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX mi);
+        [DllImport("user32.dll")]
+        static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc cb, IntPtr data);
+        [DllImport("user32.dll")]
+        static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")]
+        static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        [DllImport("shcore.dll")]
+        static extern int GetDpiForMonitor(IntPtr hMonitor, int dpiType, out uint dpiX, out uint dpiY);
+
         // ------------------------------------------------------------------ vista del escritorio
 
         static IFolderView2 GetDesktopView()
@@ -163,7 +197,7 @@ namespace Organizador
 
         // ------------------------------------------------------------------ lectura
 
-        public static DesktopSnapshot Read()
+        public static DesktopSnapshot Read(int monitorNumber, bool includeAllScreens)
         {
             IFolderView2 fv;
             try
@@ -183,18 +217,7 @@ namespace Organizador
                 s.Visible = true;
                 s.AutoArrange = (fv.GetAutoArrange() == 0);
 
-                POINT sp;
-                fv.GetSpacing(out sp);
-                s.SX = sp.X;
-                s.SY = sp.Y;
-                if (s.SX < 20 || s.SY < 20) { s.SX = 80; s.SY = 100; }
-
-                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-                Rectangle vs = SystemInformation.VirtualScreen;
-                s.BaseX = wa.Left - vs.Left;
-                s.BaseY = wa.Top - vs.Top;
-                s.Cols = Math.Max(1, wa.Width / s.SX);
-                s.Rows = Math.Max(1, wa.Height / s.SY);
+                Measure(fv, s, monitorNumber);
 
                 int count;
                 fv.ItemCount(SVGIO_ALLVIEW, out count);
@@ -228,10 +251,14 @@ namespace Organizador
                     item.Pidl = pidl;
                     item.Name = name;
                     item.Pos = new Point(pt.X, pt.Y);
+                    item.Path = path;
+                    FillMeta(item);
                     item.Cat = Classifier.Classify(name, path);
                     item.Col = Clamp((int)Math.Round((double)(pt.X - s.BaseX) / s.SX), 0, s.Cols - 1);
                     item.Row = Clamp((int)Math.Round((double)(pt.Y - s.BaseY) / s.SY), 0, s.Rows - 1);
-                    s.Items.Add(item);
+                    item.OnMonitor = s.MonBounds.Contains(pt.X + s.SX / 2, pt.Y + s.SY / 2);
+                    s.AllItems.Add(item);
+                    if (includeAllScreens || item.OnMonitor) s.Items.Add(item);
                 }
                 return s;
             }
@@ -239,6 +266,178 @@ namespace Organizador
             {
                 throw new Exception("Windows rechazó la lectura del escritorio (código 0x" + ex.ErrorCode.ToString("X8") + ").");
             }
+        }
+
+        // ------------------------------------------------------------------ resolución y escala (por monitor)
+
+        static uint SystemDpi()
+        {
+            uint dpi = 96;
+            IntPtr dc = GetDC(IntPtr.Zero);
+            if (dc != IntPtr.Zero)
+            {
+                int v = GetDeviceCaps(dc, 88); // LOGPIXELSX
+                ReleaseDC(IntPtr.Zero, dc);
+                if (v > 0) dpi = (uint)v;
+            }
+            return dpi;
+        }
+
+        /// <summary>Durante la medición pedimos a Windows las coordenadas reales (píxeles físicos) de todas las pantallas,
+        /// aunque cada una tenga una escala distinta. Solo afecta a este hilo y se restaura al terminar.</summary>
+        static IntPtr EnterPhysical()
+        {
+            try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } // PER_MONITOR_AWARE_V2
+            catch { return IntPtr.Zero; }                                // Windows anterior a 10 (1607)
+        }
+
+        static void Leave(IntPtr previous)
+        {
+            if (previous == IntPtr.Zero) return;
+            try { SetThreadDpiAwarenessContext(previous); } catch { }
+        }
+
+        /// <summary>Lista todas las pantallas conectadas, con su resolución real, su escala y su zona útil.
+        /// Funciona con cualquier número de pantallas, iguales o distintas.</summary>
+        public static List<MonitorInfo> GetMonitors()
+        {
+            List<MonitorInfo> list = new List<MonitorInfo>();
+            IntPtr prev = EnterPhysical();
+            try
+            {
+                int vsL = GetSystemMetrics(76); // SM_XVIRTUALSCREEN
+                int vsT = GetSystemMetrics(77); // SM_YVIRTUALSCREEN
+
+                List<IntPtr> handles = new List<IntPtr>();
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero,
+                    delegate (IntPtr m, IntPtr dc, ref RECT r, IntPtr d) { handles.Add(m); return true; }, IntPtr.Zero);
+
+                for (int i = 0; i < handles.Count; i++)
+                {
+                    MONITORINFOEX mi = new MONITORINFOEX();
+                    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
+                    if (!GetMonitorInfo(handles[i], ref mi)) continue;
+
+                    MonitorInfo m = new MonitorInfo();
+                    m.Handle = handles[i];
+                    m.Primary = (mi.dwFlags & 1) != 0;
+                    m.Width = mi.rcMonitor.Right - mi.rcMonitor.Left;
+                    m.Height = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
+                    m.Bounds = new Rectangle(mi.rcMonitor.Left - vsL, mi.rcMonitor.Top - vsT, m.Width, m.Height);
+                    m.Work = new Rectangle(mi.rcWork.Left - vsL, mi.rcWork.Top - vsT,
+                        mi.rcWork.Right - mi.rcWork.Left, mi.rcWork.Bottom - mi.rcWork.Top);
+
+                    uint dpiX = 0, dpiY = 0;
+                    try { if (GetDpiForMonitor(handles[i], 0, out dpiX, out dpiY) != 0) dpiX = 0; }
+                    catch { dpiX = 0; } // Windows anterior a 8.1
+                    if (dpiX == 0) dpiX = SystemDpi();
+                    m.ScalePct = (int)Math.Round(dpiX * 100.0 / 96.0);
+
+                    m.Number = DeviceNumber(mi.szDevice, i + 1);
+                    list.Add(m);
+                }
+            }
+            finally { Leave(prev); }
+
+            // Si Windows repitiera algún número, numeramos por orden para que cada botón sea único
+            HashSet<int> seen = new HashSet<int>();
+            bool dup = false;
+            foreach (MonitorInfo m in list) if (!seen.Add(m.Number)) dup = true;
+            if (dup) for (int i = 0; i < list.Count; i++) list[i].Number = i + 1;
+
+            list.Sort(delegate (MonitorInfo x, MonitorInfo y) { return x.Number.CompareTo(y.Number); });
+            foreach (MonitorInfo m in list)
+                m.Label = "Pantalla " + m.Number + (m.Primary ? " (principal)" : "") +
+                          "  ·  " + m.Width + "×" + m.Height + "  ·  escala " + m.ScalePct + "%";
+            return list;
+        }
+
+        /// <summary>"\\.\DISPLAY2" -> 2 (el mismo número que enseña Windows al pulsar "Identificar").</summary>
+        static int DeviceNumber(string device, int fallback)
+        {
+            if (string.IsNullOrEmpty(device)) return fallback;
+            int i = device.Length;
+            while (i > 0 && char.IsDigit(device[i - 1])) i--;
+            int n;
+            if (i < device.Length && int.TryParse(device.Substring(i), out n) && n > 0) return n;
+            return fallback;
+        }
+
+        /// <summary>Mide la pantalla elegida (resolución, escala, zona útil) y el tamaño de los iconos,
+        /// y con ello calcula la cuadrícula de ESA pantalla.</summary>
+        static void Measure(IFolderView2 fv, DesktopSnapshot s, int monitorNumber)
+        {
+            POINT sp;
+            fv.GetSpacing(out sp);
+            s.SX = sp.X;
+            s.SY = sp.Y;
+            if (s.SX < 20 || s.SY < 20) { s.SX = 80; s.SY = 100; }
+
+            List<MonitorInfo> mons = GetMonitors();
+            if (mons.Count == 0) throw new Exception("No se pudo leer la lista de pantallas.");
+            MonitorInfo m = null;
+            foreach (MonitorInfo x in mons) if (x.Number == monitorNumber) m = x;
+            if (m == null) foreach (MonitorInfo x in mons) if (x.Primary) m = x;
+            if (m == null) m = mons[0];
+
+            s.Monitors = mons;
+            s.Monitor = m;
+            s.MonitorCount = mons.Count;
+            s.MonitorLabel = m.Label;
+            s.ScalePct = m.ScalePct;
+            s.PhysW = m.Width;
+            s.PhysH = m.Height;
+            s.MonBounds = m.Bounds;
+            s.BaseX = m.Work.Left;
+            s.BaseY = m.Work.Top;
+            s.Cols = Math.Max(1, m.Work.Width / s.SX);
+            s.Rows = Math.Max(1, m.Work.Height / s.SY);
+
+            string key = s.SX + "x" + s.SY + "|sel" + m.Number;
+            foreach (MonitorInfo x in mons)
+                key += "|" + x.Number + ":" + x.Width + "x" + x.Height + "@" + x.Bounds.Left + "," + x.Bounds.Top +
+                       ":" + x.Work.Left + "," + x.Work.Top + "," + x.Work.Width + "," + x.Work.Height + ":" + x.ScalePct;
+            s.GeoKey = key;
+        }
+
+        /// <summary>Huella de la configuración de pantallas actual (cuántas hay, resolución, escala, barra de tareas
+        /// y tamaño de iconos). Sirve para saber si hay que recalcular la cuadrícula. Devuelve null si no se pudo leer.</summary>
+        public static string GeometryKey(int monitorNumber)
+        {
+            try
+            {
+                IFolderView2 fv = GetDesktopView();
+                DesktopSnapshot s = new DesktopSnapshot();
+                Measure(fv, s, monitorNumber);
+                return s.GeoKey;
+            }
+            catch { return null; }
+        }
+
+        static void FillMeta(DesktopItem it)
+        {
+            it.Ext = "";
+            if (string.IsNullOrEmpty(it.Path)) return;
+            try
+            {
+                if (Directory.Exists(it.Path))
+                {
+                    DirectoryInfo d = new DirectoryInfo(it.Path);
+                    it.Created = d.CreationTime;
+                    it.Modified = d.LastWriteTime;
+                    it.HasMeta = true;
+                }
+                else if (File.Exists(it.Path))
+                {
+                    FileInfo f = new FileInfo(it.Path);
+                    it.Created = f.CreationTime;
+                    it.Modified = f.LastWriteTime;
+                    it.Size = f.Length;
+                    it.Ext = f.Extension.ToLowerInvariant();
+                    it.HasMeta = true;
+                }
+            }
+            catch { }
         }
 
         static int Clamp(int v, int lo, int hi)
