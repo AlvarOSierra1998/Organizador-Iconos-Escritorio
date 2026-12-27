@@ -33,7 +33,6 @@ namespace Organizador
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            BackColor = Color.White;
         }
 
         public void SetData(int cols, int rows, int sx, int sy, int[] owner, bool[] blocked, bool[] hasIcon)
@@ -149,16 +148,17 @@ namespace Organizador
             if (Owner == null || Owner.Length != Cols * Rows) return;
 
             RectangleF screen = new RectangleF(ox - 8, oy - 8, cw * Cols + 16, ch * Rows + 16);
-            using (Brush b = new SolidBrush(Color.FromArgb(226, 232, 242)))
+            using (Brush b = new SolidBrush(Theme.ScreenFill))
                 g.FillRectangle(b, screen);
-            using (Pen p = new Pen(Color.FromArgb(30, 41, 59), 3f))
+            using (Pen p = new Pen(Theme.ScreenFrame, 3f))
                 g.DrawRectangle(p, screen.X, screen.Y, screen.Width, screen.Height);
 
             float rad = Math.Min(cw, ch) * 0.13f;
-            Color activeFill = Color.FromArgb(130, 200, 255);
-            Color activeLine = Color.FromArgb(25, 118, 210);
+            Color activeFill = Theme.ActiveFill;
+            Color activeLine = Theme.ActiveLine;
 
-            using (Pen grid = new Pen(Color.FromArgb(176, 186, 204), 1f))
+            using (Brush dotBrush = new SolidBrush(Theme.BlockedDot))
+            using (Pen grid = new Pen(Theme.CellLine, 1f))
             using (StringFormat sf = new StringFormat())
             using (Font letter = new Font("Segoe UI", Math.Max(6f, Math.Min(cw, ch) * 0.26f), FontStyle.Bold, GraphicsUnit.Pixel))
             {
@@ -171,31 +171,57 @@ namespace Organizador
                     {
                         int i = row * Cols + col;
                         RectangleF rc = new RectangleF(ox + col * cw + 1.5f, oy + row * ch + 1.5f, cw - 3f, ch - 3f);
-                        Color fill = Color.White;
-                        Color line = Color.FromArgb(176, 186, 204);
+                        Color fill = Theme.CellFill;
+                        Color line = Theme.CellLine;
                         int o = Owner[i];
 
-                        if (Flash != null && Flash[i]) { fill = Color.FromArgb(225, 60, 60); line = Color.FromArgb(150, 20, 20); }
-                        else if (o != -1 && o == Active) { fill = activeFill; line = activeLine; }
-                        else if (o >= 0 && o < Cats.Count) { fill = Color.FromArgb(170, Cats.Colors[o]); line = Cats.Colors[o]; }
-                        else if (Blocked != null && Blocked[i]) { fill = Color.FromArgb(205, 205, 208); }
+                        bool flashing = Flash != null && Flash[i];
+                        float lineW = 1.2f;
+                        Color textColor = Color.White;
+
+                        if (flashing)
+                        {
+                            // intento de usar un hueco ocupado: aviso claro con una cruz roja
+                            fill = Theme.Dark ? Color.FromArgb(90, 30, 40) : Color.FromArgb(255, 228, 230);
+                            line = Color.FromArgb(220, 38, 38);
+                            lineW = 2.5f;
+                        }
+                        else if (o >= 0 && o < Cats.Count)
+                        {
+                            // cada categoría se ve con su color: carpetas amarillas, navegadores rojos, ejecutables morados...
+                            Color cc = Cats.Colors[o];
+                            fill = Color.FromArgb(o == Active ? 235 : 150, cc);
+                            line = (o == Active) ? Darker(cc) : cc;
+                            lineW = (o == Active) ? 2.2f : 1.2f;
+                            textColor = TextOn(Over(Theme.CellFill, fill));
+                        }
+                        else if (o != -1 && o == Active) { fill = activeFill; line = activeLine; textColor = Theme.ActiveText; }
+                        else if (Blocked != null && Blocked[i]) { fill = Theme.Blocked; }
 
                         using (GraphicsPath path = Rounded(rc, Math.Min(cw, ch) * 0.14f))
                         {
                             using (Brush b = new SolidBrush(fill)) g.FillPath(b, path);
-                            using (Pen p = new Pen(line, 1.2f)) g.DrawPath(p, path);
+                            using (Pen p = new Pen(line, lineW)) g.DrawPath(p, path);
                         }
 
-                        if (o != -1 && Rank != null && Rank[i] > 0 && cw > 20)
-                            g.DrawString(Rank[i].ToString(), letter, (o == Active) ? Brushes.Navy : Brushes.White, rc, sf);
+                        if (flashing)
+                        {
+                            using (Brush xb = new SolidBrush(Color.FromArgb(220, 38, 38)))
+                                g.DrawString("×", letter, xb, rc, sf);
+                        }
+                        else if (o != -1 && Rank != null && Rank[i] > 0 && cw > 20)
+                        {
+                            using (Brush tb = new SolidBrush(textColor))
+                                g.DrawString(Rank[i].ToString(), letter, tb, rc, sf);
+                        }
 
                         if (HasIcon != null && HasIcon[i] && rad >= 2f)
                         {
                             float cx = rc.X + rc.Width / 2f, cy = rc.Y + rc.Height / 2f;
                             if (Blocked != null && Blocked[i])
-                                g.FillEllipse(Brushes.DimGray, cx - rad, cy - rad, rad * 2, rad * 2);
+                                g.FillEllipse(dotBrush, cx - rad, cy - rad, rad * 2, rad * 2);
                             else
-                                using (Pen p = new Pen(Color.FromArgb(120, 110, 110, 120), 1.5f))
+                                using (Pen p = new Pen(Theme.IconRing, 1.5f))
                                     g.DrawEllipse(p, cx - rad, cy - rad, rad * 2, rad * 2);
                         }
                     }
@@ -206,11 +232,32 @@ namespace Organizador
             {
                 Rectangle d = DragRect();
                 RectangleF pr = new RectangleF(ox + d.X * cw, oy + d.Y * ch, d.Width * cw, d.Height * ch);
-                Color c = eraseMode ? Color.FromArgb(110, 90, 90, 90) : Color.FromArgb(90, 30, 120, 255);
+                Color baseC = (Active >= 0 && Active < Cats.Count) ? Cats.Colors[Active] : Color.FromArgb(30, 120, 255);
+                Color c = eraseMode ? Color.FromArgb(110, 90, 90, 90) : Color.FromArgb(95, baseC);
                 using (Brush b = new SolidBrush(c)) g.FillRectangle(b, pr);
-                using (Pen p = new Pen(eraseMode ? Color.DimGray : Color.FromArgb(25, 118, 210), 2f))
+                using (Pen p = new Pen(eraseMode ? Color.DimGray : Darker(baseC), 2f))
                     g.DrawRectangle(p, pr.X, pr.Y, pr.Width, pr.Height);
             }
+        }
+
+        static Color Darker(Color c)
+        {
+            return Color.FromArgb((int)(c.R * 0.65), (int)(c.G * 0.65), (int)(c.B * 0.65));
+        }
+
+        /// <summary>Color resultante de dibujar "top" (con transparencia) encima de "under".</summary>
+        static Color Over(Color under, Color top)
+        {
+            float a = top.A / 255f;
+            return Color.FromArgb((int)(under.R + (top.R - under.R) * a), (int)(under.G + (top.G - under.G) * a),
+                                  (int)(under.B + (top.B - under.B) * a));
+        }
+
+        /// <summary>Texto oscuro sobre colores claros (amarillo) y blanco sobre colores oscuros.</summary>
+        static Color TextOn(Color bg)
+        {
+            double lum = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+            return lum > 165 ? Color.FromArgb(30, 41, 59) : Color.White;
         }
 
         static GraphicsPath Rounded(RectangleF r, float radius)

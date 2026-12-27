@@ -8,19 +8,18 @@ namespace Organizador
     {
         public const int Imagenes = 0;
         public const int Carpetas = 1;
-        public const int Programas = 2;
+        public const int Ejecutables = 2;   // programas, juegos, lanzadores de juegos y scripts / código
         public const int Documentos = 3;
-        public const int Juegos = 4;
-        public const int Navegadores = 5;
-        public const int Otros = 6;
-        public const int Count = 7;
+        public const int Navegadores = 4;
+        public const int Otros = 5;
+        public const int Count = 6;
 
         // Valor especial de "propietario de celda" para el modo cuadrícula (todos los iconos)
         public const int All = 99;
 
         public static readonly string[] Names = new string[]
         {
-            "Imágenes", "Carpetas", "Programas", "Documentos", "Juegos", "Navegadores", "Otros"
+            "Imágenes", "Carpetas", "Ejecutables", "Documentos", "Navegadores", "Otros"
         };
 
         public static readonly Color[] Colors = new Color[]
@@ -29,8 +28,7 @@ namespace Organizador
             Color.FromArgb(255, 193, 7),
             Color.FromArgb(156, 39, 176),
             Color.FromArgb(255, 112, 67),
-            Color.FromArgb(76, 175, 80),
-            Color.FromArgb(233, 30, 99),
+            Color.FromArgb(220, 38, 38),
             Color.FromArgb(121, 134, 139)
         };
     }

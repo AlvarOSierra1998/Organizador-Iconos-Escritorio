@@ -12,13 +12,14 @@ Programa para Windows que ordena los iconos del escritorio con un clic. Muestra 
 
 - **Organizar aleatorio:** coloca todos los iconos en orden aleatorio, juntos y sin huecos, empezando arriba a la izquierda.
 - **Organizar cuadrícula:** marcas zonas de la cuadrícula (arrastrando o haciendo clic en cada recuadro) y todos los iconos se colocan ahí.
-- **Organizar por bloques:** eliges una categoría (Imágenes, Carpetas, Programas, Documentos, Juegos, Navegadores, Otros) y marcas sus huecos. Los huecos libres salen en azul y, si intentas usar uno ocupado, parpadea en rojo.
+- **Organizar por bloques:** eliges una categoría (Imágenes, Carpetas, Ejecutables, Documentos, Navegadores, Otros) y marcas sus huecos. Las celdas que marcas se pintan del color de la categoría (carpetas en amarillo, navegadores en rojo, ejecutables en morado…) y, si intentas usar un hueco ocupado, parpadea con una cruz roja.
+- **Plantillas:** el botón **Plantillas** (junto a "Organizar por bloques") guarda cómo quieres tener cada pantalla. Cada pantalla tiene una **plantilla inicial**, que es tu base: la configuras una vez y puedes volver a ella con un clic cuando el escritorio se desordene (no se puede borrar). Además puedes añadir todas las plantillas que quieras, con el nombre que prefieras, y establecerlas, editarlas, renombrarlas o borrarlas.
 - **Orden de colocación:** en los modos cuadrícula y bloques puedes elegir cómo se ordenan los iconos (por nombre, fecha de creación, fecha de modificación, tamaño o tipo de archivo, ascendente o descendente). Cada categoría tiene su propio criterio: por ejemplo, los PDF por nombre y las imágenes por fecha. Los huecos marcados se rellenan **de izquierda a derecha y de arriba hacia abajo**, y cada hueco muestra su número; al pasar el ratón ves qué icono irá ahí.
 - **Una pantalla, un botón:** a la izquierda de la cuadrícula aparece un botón por cada pantalla conectada (2, 3, 4 o las que tengas, iguales o de distinto tamaño). Al pulsar uno, la cuadrícula pasa a ser la de esa pantalla, con su resolución, su escala de Windows (100 %, 125 %, 150 %…), su barra de tareas y el tamaño de tus iconos, y **solo se organizan los iconos de esa pantalla**. No hace falta arrastrar la ventana. Si conectas o desconectas un monitor o cambias la resolución, se actualiza sola.
-- **Interfaz sencilla y a color:** cabecera oscura, botones grandes, pasos numerados (1 · pantalla, 2 · modo, 3 · huecos, 4 · Aplicar) y un color distinto para cada categoría.
+- **Interfaz sencilla y a color:** botones grandes, pasos numerados (1 · pantalla, 2 · modo, 3 · huecos, 4 · Aplicar) y un color distinto para cada categoría. Incluye **modo oscuro** (botón arriba a la derecha).
 - **Deshacer:** restaura la disposición anterior (mientras la ventana siga abierta).
 
-Los iconos se clasifican por extensión de archivo y por el destino de los accesos directos.
+Los iconos se clasifican por extensión de archivo y por el destino de los accesos directos. **Ejecutables** agrupa programas, juegos, lanzadores de juegos, instaladores y scripts o código de cualquier lenguaje (`.exe`, `.bat`, `.ps1`, `.py`, `.js`…), para que no se mezclen con las demás categorías.
 
 ### Cómo usarlo
 
@@ -43,6 +44,7 @@ Si subes el `.exe` a VirusTotal verás algunas detecciones (en mis pruebas, unas
 | Lee los nombres y posiciones de los iconos | No usa internet ni abre conexiones de red |
 | Lee tu carpeta Escritorio y los accesos directos para clasificarlos | No borra, renombra, mueve ni modifica archivos |
 | Cambia la posición de los iconos | No toca el registro de Windows |
+| Guarda tus plantillas (solo si las creas) en `%AppData%\OrganizadorIconos\plantillas.txt` | No escribe en ningún otro sitio |
 | Desactiva "Organizar automáticamente" del escritorio al aplicar (si estaba activo) | No se instala ni se queda en segundo plano |
 
 **No tienes que fiarte de mí.** El código fuente está completo en este repositorio (son unos pocos archivos `.cs`):
@@ -78,13 +80,14 @@ A Windows program that tidies up your desktop icons with one click. It shows a s
 
 - **Random layout:** places all icons in random order, packed together with no gaps, starting at the top left.
 - **Grid layout:** you mark areas of the grid (by dragging or clicking each cell) and all icons are placed there.
-- **Block layout:** pick a category (Images, Folders, Programs, Documents, Games, Browsers, Other) and mark its cells. Free cells show in blue; if you try to use an occupied one, it flashes red.
+- **Block layout:** pick a category (Images, Folders, Executables, Documents, Browsers, Other) and mark its cells. The cells you mark are painted in the category colour (folders in yellow, browsers in red, executables in purple…) and, if you try to use an occupied cell, it flashes with a red cross.
+- **Templates:** the **Plantillas** ("Templates") button (next to "Organizar por bloques") saves how you want each screen to look. Every screen has an **initial template**, which is your base: you set it up once and can go back to it with one click whenever the desktop gets messy (it can't be deleted). You can also add as many templates as you like, with any name, and apply, edit, rename or delete them.
 - **Placement order:** in grid and block modes you can choose how icons are sorted (by name, creation date, modified date, size or file type, ascending or descending). Each category has its own criterion: for example, PDFs by name and images by date. Marked cells are filled **left to right, top to bottom**, each cell shows its number, and hovering over it tells you which icon will go there.
 - **One screen, one button:** to the left of the grid there is one button per connected screen (2, 3, 4 or however many you have, of the same or different sizes). Pressing one turns the grid into that screen's grid, with its resolution, Windows display scale (100%, 125%, 150%…), taskbar and your icon size, and **only the icons on that screen are organized**. No need to drag the window. If you plug or unplug a monitor or change the resolution, it updates itself.
-- **Simple, colourful interface:** dark header, large buttons, numbered steps (1 · screen, 2 · mode, 3 · cells, 4 · Apply) and a different colour for each category.
+- **Simple, colourful interface:** large buttons, numbered steps (1 · screen, 2 · mode, 3 · cells, 4 · Apply) and a different colour for each category. Includes a **dark mode** (button at the top right).
 - **Undo:** restores the previous layout (while the window stays open).
 
-Icons are classified by file extension and by the target of shortcuts.
+Icons are classified by file extension and by the target of shortcuts. **Executables** groups programs, games, game launchers, installers and scripts or code in any language (`.exe`, `.bat`, `.ps1`, `.py`, `.js`…), so they don't get mixed with the other categories.
 
 ### How to use it
 
@@ -109,6 +112,7 @@ If you upload the `.exe` to VirusTotal you will see a few detections (about 4 ou
 | Reads icon names and positions | Does not use the internet or open network connections |
 | Reads your Desktop folder and shortcuts to classify them | Does not delete, rename, move or modify files |
 | Changes icon positions | Does not touch the Windows registry |
+| Saves your templates (only if you create any) in `%AppData%\OrganizadorIconos\plantillas.txt` | Does not write anywhere else |
 | Turns off the desktop's "Auto arrange" when applying (if it was on) | Does not install itself or run in the background |
 
 **You don't have to take my word for it.** The full source code is in this repository (just a few `.cs` files):

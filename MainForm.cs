@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -11,16 +12,18 @@ namespace Organizador
         const int MODE_NONE = 0, MODE_GRID = 1, MODE_BLOCKS = 2;
         const int SLOT_GRID = Cats.Count; // ajustes de orden del modo cuadrícula (los de bloques usan 0..6)
 
-        // ---- paleta
-        static readonly Color Bg = Color.FromArgb(241, 245, 249);
-        static readonly Color Navy = Color.FromArgb(30, 41, 59);
-        static readonly Color Slate = Color.FromArgb(51, 65, 85);
-        static readonly Color Muted = Color.FromArgb(100, 116, 139);
-        static readonly Color Line = Color.FromArgb(203, 213, 225);
+        // ---- paleta: fondo, texto y líneas vienen de Theme (cambian en modo oscuro); los acentos son fijos
+        static Color Bg { get { return Theme.Bg; } }
+        static Color Muted { get { return Theme.Muted; } }
+        static Color Line { get { return Theme.Line; } }
         static readonly Color Blue = Color.FromArgb(37, 99, 235);
         static readonly Color Teal = Color.FromArgb(13, 148, 136);
         static readonly Color Amber = Color.FromArgb(217, 119, 6);
         static readonly Color Green = Color.FromArgb(22, 163, 74);
+        static readonly Color Slate = Color.FromArgb(71, 85, 105);
+
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         class Placement
         {
@@ -33,7 +36,10 @@ namespace Organizador
         FlowLayoutPanel monFlow;
         Label lblStatus, lblSort, lblMonitor;
         ComboBox cmbKey, cmbDir;
-        UiButton btnRandom, btnGrid, btnBlocks, btnApply, btnClear, btnUndo;
+        UiButton btnRandom, btnGrid, btnBlocks, btnTemplates, btnApply, btnClear, btnUndo, btnCancelEdit, btnTheme;
+        Label lblSteps;
+        readonly TemplateStore store = new TemplateStore();
+        LayoutTemplate editing;   // plantilla que se está configurando (null si no se está editando ninguna)
         UiButton[] catBtns = new UiButton[Cats.Count];
         LinkLabel lnkSettings;
         ContextMenuStrip menu;
@@ -100,27 +106,28 @@ namespace Organizador
             Panel center = new Panel();
             center.Dock = DockStyle.Fill;
             center.Padding = new Padding(6, 6, 6, 10);
-            center.BackColor = Bg;
+            center.Name = "bg";
 
             Panel card = new Panel();
             card.Dock = DockStyle.Fill;
-            card.BackColor = Color.White;
+            card.Name = "surface";
             card.Padding = new Padding(14, 8, 14, 14);
             card.Paint += PaintBorder;
 
-            Label steps = new Label();
-            steps.Dock = DockStyle.Top;
-            steps.Height = 34;
-            steps.TextAlign = ContentAlignment.MiddleLeft;
-            steps.ForeColor = Muted;
-            steps.Text = "1 · Elige la pantalla      2 · Elige un modo      3 · Marca los huecos      4 · Pulsa Aplicar";
+            lblSteps = new Label();
+            lblSteps.Dock = DockStyle.Top;
+            lblSteps.Height = 34;
+            lblSteps.TextAlign = ContentAlignment.MiddleLeft;
+            lblSteps.Name = "muted";
+            lblSteps.AutoEllipsis = true;
+            lblSteps.Text = StepsText;
 
             grid = new GridPanel();
             grid.Dock = DockStyle.Fill;
             grid.CellsPicked += OnCellsPicked;
 
             card.Controls.Add(grid);
-            card.Controls.Add(steps);
+            card.Controls.Add(lblSteps);
             center.Controls.Add(card);
 
             // --- izquierda: pantallas
@@ -128,7 +135,7 @@ namespace Organizador
             pnlLeft.Dock = DockStyle.Left;
             pnlLeft.Width = 262;
             pnlLeft.Padding = new Padding(14, 6, 6, 10);
-            pnlLeft.BackColor = Bg;
+            pnlLeft.Name = "bg";
 
             Label monTitle = SectionLabel("PANTALLAS");
             monFlow = new FlowLayoutPanel();
@@ -139,7 +146,7 @@ namespace Organizador
             Label monTip = new Label();
             monTip.Dock = DockStyle.Bottom;
             monTip.Height = 74;
-            monTip.ForeColor = Muted;
+            monTip.Name = "muted";
             monTip.Font = new Font(Font.FontFamily, 9f);
             monTip.Text = "Pulsa la pantalla cuyos iconos quieres ordenar. Solo se tocarán los iconos de esa pantalla.";
             pnlLeft.Controls.Add(monFlow);
@@ -151,7 +158,7 @@ namespace Organizador
             pnlRight.Dock = DockStyle.Right;
             pnlRight.Width = 270;
             pnlRight.Padding = new Padding(6, 6, 14, 10);
-            pnlRight.BackColor = Bg;
+            pnlRight.Name = "bg";
             pnlRight.Visible = false;
             Label catTitle = SectionLabel("CATEGORÍAS");
             FlowLayoutPanel catFlow = new FlowLayoutPanel();
@@ -182,7 +189,7 @@ namespace Organizador
             bottom.Dock = DockStyle.Bottom;
             bottom.Height = 76;
             bottom.Padding = new Padding(16, 10, 16, 10);
-            bottom.BackColor = Color.White;
+            bottom.Name = "surface";
             bottom.Paint += delegate (object s, PaintEventArgs e)
             {
                 using (Pen p = new Pen(Line)) e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0);
@@ -191,7 +198,7 @@ namespace Organizador
             lblStatus = new Label();
             lblStatus.Dock = DockStyle.Fill;
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
-            lblStatus.ForeColor = Slate;
+            lblStatus.Name = "text";
             lblStatus.AutoEllipsis = true;
 
             FlowLayoutPanel actions = new FlowLayoutPanel();
@@ -199,14 +206,16 @@ namespace Organizador
             actions.AutoSize = true;
             actions.FlowDirection = FlowDirection.LeftToRight;
             actions.WrapContents = false;
-            actions.BackColor = Color.White;
+            btnCancelEdit = new UiButton(); btnCancelEdit.Text = "Cancelar"; btnCancelEdit.Accent = Slate; btnCancelEdit.Width = 130; btnCancelEdit.Visible = false;
             btnUndo = new UiButton(); btnUndo.Text = "Deshacer"; btnUndo.Accent = Slate; btnUndo.Width = 120;
             btnClear = new UiButton(); btnClear.Text = "Limpiar selección"; btnClear.Accent = Slate; btnClear.Width = 176;
             btnApply = new UiButton(); btnApply.Text = "Aplicar"; btnApply.Accent = Green; btnApply.Filled = true; btnApply.Width = 150;
-            foreach (UiButton b in new UiButton[] { btnUndo, btnClear, btnApply }) b.Margin = new Padding(6, 3, 0, 3);
+            foreach (UiButton b in new UiButton[] { btnCancelEdit, btnUndo, btnClear, btnApply }) b.Margin = new Padding(6, 3, 0, 3);
+            btnCancelEdit.Click += delegate { CancelEditing(); };
             btnUndo.Click += delegate { DoUndo(); };
             btnClear.Click += delegate { ClearSelection(); };
             btnApply.Click += delegate { Apply(); };
+            actions.Controls.Add(btnCancelEdit);
             actions.Controls.Add(btnUndo);
             actions.Controls.Add(btnClear);
             actions.Controls.Add(btnApply);
@@ -218,7 +227,7 @@ namespace Organizador
             sortBar.Dock = DockStyle.Top;
             sortBar.Height = 56;
             sortBar.Visible = false;
-            sortBar.BackColor = Color.White;
+            sortBar.Name = "surface";
             sortBar.Paint += delegate (object s, PaintEventArgs e)
             {
                 using (Pen p = new Pen(Line)) e.Graphics.DrawLine(p, 0, sortBar.Height - 1, sortBar.Width, sortBar.Height - 1);
@@ -227,10 +236,9 @@ namespace Organizador
             sf.Dock = DockStyle.Fill;
             sf.Padding = new Padding(16, 9, 8, 4);
             sf.WrapContents = false;
-            sf.BackColor = Color.White;
             lblSort = new Label();
             lblSort.AutoSize = true;
-            lblSort.ForeColor = Slate;
+            lblSort.Name = "text";
             lblSort.Margin = new Padding(0, 8, 8, 0);
             lblSort.Text = "Ordenar por:";
             cmbKey = new ComboBox();
@@ -254,44 +262,46 @@ namespace Organizador
             Panel toolbar = new Panel();
             toolbar.Dock = DockStyle.Top;
             toolbar.Height = 70;
-            toolbar.BackColor = Bg;
+            toolbar.Name = "bg";
             FlowLayoutPanel tf = new FlowLayoutPanel();
             tf.Dock = DockStyle.Fill;
             tf.Padding = new Padding(14, 10, 8, 6);
             tf.WrapContents = false;
-            tf.BackColor = Bg;
             btnRandom = new UiButton(); btnRandom.Text = "Organizar aleatorio"; btnRandom.Accent = Amber; btnRandom.Width = 220;
             btnGrid = new UiButton(); btnGrid.Text = "Organizar cuadrícula"; btnGrid.Accent = Blue; btnGrid.Width = 220;
             btnBlocks = new UiButton(); btnBlocks.Text = "Organizar por bloques"; btnBlocks.Accent = Teal; btnBlocks.Width = 240;
-            foreach (UiButton b in new UiButton[] { btnRandom, btnGrid, btnBlocks }) { b.Height = 48; b.Margin = new Padding(0, 0, 12, 0); }
+            btnTemplates = new UiButton(); btnTemplates.Text = "Plantillas"; btnTemplates.Accent = Color.FromArgb(99, 102, 241); btnTemplates.Width = 170;
+            foreach (UiButton b in new UiButton[] { btnRandom, btnGrid, btnBlocks, btnTemplates }) { b.Height = 48; b.Margin = new Padding(0, 0, 12, 0); }
+            btnTemplates.Click += delegate { OpenTemplates(); };
             btnRandom.Click += delegate { RandomOrganize(); };
             btnGrid.Click += delegate { SetMode(MODE_GRID); };
             btnBlocks.Click += delegate { SetMode(MODE_BLOCKS); };
             tf.Controls.Add(btnRandom);
             tf.Controls.Add(btnGrid);
             tf.Controls.Add(btnBlocks);
+            tf.Controls.Add(btnTemplates);
             toolbar.Controls.Add(tf);
 
             // --- cabecera oscura: Ajustes · título · pantalla actual
             Panel header = new Panel();
             header.Dock = DockStyle.Top;
             header.Height = 76;
-            header.BackColor = Navy;
+            header.Name = "header";
             Panel titleBox = new Panel();
             titleBox.Dock = DockStyle.Fill;
-            titleBox.BackColor = Navy;
+            titleBox.Name = "header";
             Label title = new Label();
             title.Text = "Organizador";
             title.Dock = DockStyle.Top;
             title.Height = 46;
             title.TextAlign = ContentAlignment.BottomCenter;
-            title.ForeColor = Color.White;
+            title.Name = "hdr";
             title.Font = new Font("Segoe UI", 22F, FontStyle.Bold);
             Label sub = new Label();
             sub.Text = "Ordena los iconos de tu escritorio en un clic";
             sub.Dock = DockStyle.Fill;
             sub.TextAlign = ContentAlignment.TopCenter;
-            sub.ForeColor = Color.FromArgb(148, 163, 184);
+            sub.Name = "hdrMuted";
             sub.Font = new Font("Segoe UI", 9.5F);
             titleBox.Controls.Add(sub);
             titleBox.Controls.Add(title);
@@ -303,7 +313,6 @@ namespace Organizador
             lnkSettings.TextAlign = ContentAlignment.MiddleCenter;
             lnkSettings.LinkColor = Color.White;
             lnkSettings.ActiveLinkColor = Color.FromArgb(186, 230, 253);
-            lnkSettings.BackColor = Navy;
             lnkSettings.LinkBehavior = LinkBehavior.HoverUnderline;
             lnkSettings.Cursor = Cursors.Hand;
             lnkSettings.Click += delegate { menu.Show(lnkSettings, new Point(0, lnkSettings.Height)); };
@@ -313,12 +322,24 @@ namespace Organizador
             lblMonitor.Width = 420;
             lblMonitor.TextAlign = ContentAlignment.MiddleRight;
             lblMonitor.Padding = new Padding(0, 0, 18, 0);
-            lblMonitor.ForeColor = Color.FromArgb(203, 213, 225);
-            lblMonitor.BackColor = Navy;
+            lblMonitor.Name = "hdrMuted";
+
+            Panel themeBox = new Panel();
+            themeBox.Name = "header";
+            themeBox.Dock = DockStyle.Right;
+            themeBox.Width = 176;
+            themeBox.Padding = new Padding(8, 17, 16, 17);
+            btnTheme = new UiButton();
+            btnTheme.Dock = DockStyle.Fill;
+            btnTheme.Text = "Modo oscuro";
+            btnTheme.Accent = Color.FromArgb(148, 163, 184);
+            btnTheme.Click += delegate { ToggleTheme(); };
+            themeBox.Controls.Add(btnTheme);
 
             header.Controls.Add(titleBox);
             header.Controls.Add(lnkSettings);
             header.Controls.Add(lblMonitor);
+            header.Controls.Add(themeBox);
 
             menu = new ContextMenuStrip();
             menu.Items.Add("Deshacer último orden", null, delegate { DoUndo(); });
@@ -329,7 +350,8 @@ namespace Organizador
                 MessageBox.Show(this,
                     "Organizador de iconos del escritorio\n\n" +
                     "Funciona sin internet, sin cuenta y sin servicios en segundo plano.\n" +
-                    "Solo mueve la posición de los iconos; nunca borra, renombra ni mueve archivos.",
+                    "Solo mueve la posición de los iconos; nunca borra, renombra ni mueve archivos.\n" +
+                    "Si creas plantillas, las guarda en un archivo de texto en tu carpeta AppData (OrganizadorIconos).",
                     "Acerca de", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
 
@@ -341,7 +363,82 @@ namespace Organizador
             Controls.Add(sortBar);
             Controls.Add(toolbar);
             Controls.Add(header);
+
+            ApplyTheme();
         }
+
+        // ------------------------------------------------------------------ modo claro / oscuro
+
+        void ToggleTheme()
+        {
+            Theme.Apply(!Theme.Dark);
+            ApplyTheme();
+            UpdateUI();
+        }
+
+        /// <summary>Aplica la paleta actual (clara u oscura) a toda la ventana.</summary>
+        void ApplyTheme()
+        {
+            BackColor = Theme.Bg;
+            Recolor(this);
+            lnkSettings.LinkColor = Color.White;
+            lnkSettings.ActiveLinkColor = Color.FromArgb(186, 230, 253);
+            btnTheme.Text = Theme.Dark ? "Modo claro" : "Modo oscuro";
+
+            menu.BackColor = Theme.Surface;
+            menu.ForeColor = Theme.Text;
+            foreach (ToolStripItem it in menu.Items)
+            {
+                it.BackColor = Theme.Surface;
+                it.ForeColor = Theme.Text;
+            }
+            if (IsHandleCreated) SetTitleBarDark(Theme.Dark);
+            if (grid != null) grid.Invalidate();
+            Invalidate(true);
+        }
+
+        void Recolor(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                string n = c.Name;
+                if (n == "bg") c.BackColor = Theme.Bg;
+                else if (n == "surface") c.BackColor = Theme.Surface;
+                else if (n == "header") c.BackColor = Theme.Header;
+                else if (n == "text") c.ForeColor = Theme.Text;
+                else if (n == "muted") c.ForeColor = Theme.Muted;
+                else if (n == "hdr") c.ForeColor = Color.White;
+                else if (n == "hdrMuted") c.ForeColor = Theme.HeaderMuted;
+
+                if (c is ComboBox)
+                {
+                    c.BackColor = Theme.Field;
+                    c.ForeColor = Theme.Text;
+                }
+                Recolor(c);
+                c.Invalidate();
+            }
+        }
+
+        /// <summary>Barra de título oscura (Windows 10 versión 1809 o posterior y Windows 11). Si no existe, no pasa nada.</summary>
+        void SetTitleBarDark(bool dark)
+        {
+            try
+            {
+                int v = dark ? 1 : 0;
+                if (DwmSetWindowAttribute(Handle, 20, ref v, 4) != 0)
+                    DwmSetWindowAttribute(Handle, 19, ref v, 4);
+            }
+            catch { }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (Theme.Dark) SetTitleBarDark(true);
+        }
+
+        const string StepsText = "1 · Elige la pantalla      2 · Elige un modo      3 · Marca los huecos      4 · Pulsa Aplicar";
 
         static Label SectionLabel(string text)
         {
@@ -350,7 +447,7 @@ namespace Organizador
             l.Dock = DockStyle.Top;
             l.Height = 34;
             l.TextAlign = ContentAlignment.MiddleLeft;
-            l.ForeColor = Color.FromArgb(100, 116, 139);
+            l.Name = "muted";
             l.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
             return l;
         }
@@ -611,10 +708,15 @@ namespace Organizador
 
         List<DesktopItem> SortedItems(List<DesktopItem> source, int slot)
         {
+            return SortedItems(source, slot, sortKey, sortDesc);
+        }
+
+        static List<DesktopItem> SortedItems(List<DesktopItem> source, int slot, int[] sKey, bool[] sDesc)
+        {
             List<DesktopItem> list = new List<DesktopItem>();
             foreach (DesktopItem it in source)
                 if (slot == SLOT_GRID || it.Cat == slot) list.Add(it);
-            return Sorter.Sorted(list, sortKey[slot], sortDesc[slot]);
+            return Sorter.Sorted(list, sKey[slot], sDesc[slot]);
         }
 
         /// <summary>Calcula qué icono irá en cada hueco marcado (para los números y los avisos al pasar el ratón).</summary>
@@ -663,7 +765,7 @@ namespace Organizador
                     if (owner[i] >= 0 && owner[i] < Cats.Count) has[owner[i]] = true;
 
                 bool changed = false;
-                if (mode == MODE_BLOCKS)
+                if (mode == MODE_BLOCKS && editing == null)
                 {
                     for (int i = 0; i < owner.Length; i++)
                         if (owner[i] >= 0 && owner[i] < Cats.Count && IsBlocked(i, owner[i], has))
@@ -675,7 +777,7 @@ namespace Organizador
                 if (!changed) break;
             }
             for (int i = 0; i < blocked.Length; i++)
-                blocked[i] = (mode == MODE_BLOCKS) && IsBlocked(i, active, has);
+                blocked[i] = (mode == MODE_BLOCKS) && editing == null && IsBlocked(i, active, has);
             grid.Active = active;
             ComputeOrder();
             grid.Invalidate();
@@ -724,14 +826,139 @@ namespace Organizador
         /// <summary>Huecos marcados en orden de lectura: de izquierda a derecha y de arriba hacia abajo.</summary>
         List<int> CellsOf(int cat)
         {
+            return CellsIn(owner, snap.Cols, snap.Rows, cat);
+        }
+
+        static List<int> CellsIn(int[] own, int cols, int rows, int cat)
+        {
             List<int> cells = new List<int>();
-            for (int row = 0; row < snap.Rows; row++)
-                for (int col = 0; col < snap.Cols; col++)
+            for (int row = 0; row < rows; row++)
+                for (int col = 0; col < cols; col++)
                 {
-                    int idx = row * snap.Cols + col;
-                    if (owner[idx] == cat) cells.Add(idx);
+                    int idx = row * cols + col;
+                    if (own[idx] == cat) cells.Add(idx);
                 }
             return cells;
+        }
+
+        // ------------------------------------------------------------------ plantillas
+
+        void OpenTemplates()
+        {
+            if (snap == null && !LoadDesktop()) { UpdateUI(); return; }
+            using (TemplatesForm f = new TemplatesForm(store, snap.Monitors, snap.Monitor.Number))
+            {
+                f.ShowDialog(this);
+                if (f.ResultAction == TemplatesForm.ActionSet) ApplyTemplate(f.ResultTemplate);
+                else if (f.ResultAction == TemplatesForm.ActionConfigure) StartEditing(f.ResultTemplate);
+            }
+        }
+
+        /// <summary>Adapta los huecos de una plantilla a la cuadrícula actual (por si cambió la resolución o la escala).</summary>
+        static int[] AdaptCells(int[] cells, int oldCols, int oldRows, int cols, int rows)
+        {
+            int[] result = new int[cols * rows];
+            for (int i = 0; i < result.Length; i++) result[i] = -1;
+            for (int r = 0; r < rows && r < oldRows; r++)
+                for (int c = 0; c < cols && c < oldCols; c++)
+                {
+                    int src = r * oldCols + c;
+                    if (src < cells.Length) result[r * cols + c] = cells[src];
+                }
+            return result;
+        }
+
+        /// <summary>"Establecer plantilla": vuelve a colocar los iconos de esa pantalla según la plantilla.</summary>
+        void ApplyTemplate(LayoutTemplate t)
+        {
+            if (t == null || !t.Configured) return;
+            monitorNumber = t.Screen;
+            DesktopSnapshot s = ReadFresh();
+            if (s == null) return;
+
+            int[] own = AdaptCells(t.Cells, t.Cols, t.Rows, s.Cols, s.Rows);
+            List<Placement> moves = new List<Placement>();
+            string error, warn, unmoved;
+            BuildMoves(s, own, t.Mode, t.SortKey, t.SortDesc, moves, out error, out warn, out unmoved);
+            if (error.Length > 0)
+            {
+                MessageBox.Show(this, error, "No se pudo establecer la plantilla", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (warn.Length > 0 &&
+                MessageBox.Show(this, "Faltan huecos en algunos grupos:\n\n" + warn + "\n¿Establecer la plantilla de todos modos?",
+                    "Plantillas", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            string note = "Plantilla «" + (t.Initial ? "inicial" : t.Name) + "» establecida en la Pantalla " + s.Monitor.Number +
+                          " (" + moves.Count + " iconos).";
+            if (t.Cols != s.Cols || t.Rows != s.Rows)
+                note += " Se adaptó a la cuadrícula actual (" + s.Cols + "×" + s.Rows + ").";
+            if (unmoved.Length > 0) note += " Sin mover: " + unmoved + ".";
+            Commit(s, moves, note);
+        }
+
+        /// <summary>Entra en el modo de configuración de una plantilla: se marcan los huecos igual que siempre
+        /// y al final se guarda en la plantilla en lugar de aplicarse.</summary>
+        void StartEditing(LayoutTemplate t)
+        {
+            if (t == null) return;
+            monitorNumber = t.Screen;
+            editing = t;
+            if (!LoadDesktop()) { editing = null; UpdateUI(); return; }
+
+            mode = (t.Configured && (t.Mode == MODE_GRID || t.Mode == MODE_BLOCKS)) ? t.Mode : MODE_BLOCKS;
+            pnlRight.Visible = (mode == MODE_BLOCKS);
+            if (t.Configured)
+            {
+                for (int i = 0; i < sortKey.Length && i < t.SortKey.Length; i++) { sortKey[i] = t.SortKey[i]; sortDesc[i] = t.SortDesc[i]; }
+                int[] cells = AdaptCells(t.Cells, t.Cols, t.Rows, snap.Cols, snap.Rows);
+                Array.Copy(cells, owner, Math.Min(cells.Length, owner.Length));
+            }
+            active = (mode == MODE_GRID) ? Cats.All : FirstCategoryWithItems();
+            RefreshBlocked();
+            UpdateUI();
+        }
+
+        void SaveEditing()
+        {
+            if (editing == null || snap == null) return;
+            bool any = false;
+            for (int i = 0; i < owner.Length; i++) if (owner[i] != -1) { any = true; break; }
+            if (!any)
+            {
+                MessageBox.Show(this, "Marca al menos un hueco antes de guardar la plantilla.", "Plantillas",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            LayoutTemplate t = editing;
+            t.Configured = true;
+            t.Mode = mode;
+            t.Cols = snap.Cols;
+            t.Rows = snap.Rows;
+            t.ResW = snap.Monitor.Width;
+            t.ResH = snap.Monitor.Height;
+            t.Cells = (int[])owner.Clone();
+            t.SortKey = (int[])sortKey.Clone();
+            t.SortDesc = (bool[])sortDesc.Clone();
+
+            string name = t.Initial ? "inicial" : t.Name;
+            bool ok = store.Save();
+            editing = null;
+            Reload();
+            pendingNote = ok ? "Plantilla «" + name + "» guardada. Puedes establecerla desde Plantillas."
+                             : "No se pudo guardar la plantilla en el disco: " + store.LastError;
+            UpdateUI();
+        }
+
+        void CancelEditing()
+        {
+            if (editing == null) return;
+            editing = null;
+            Reload();
+            pendingNote = "Configuración de la plantilla cancelada.";
+            UpdateUI();
         }
 
         // ------------------------------------------------------------------ interfaz
@@ -743,8 +970,19 @@ namespace Organizador
             btnBlocks.Filled = (mode == MODE_BLOCKS);
             btnGrid.Invalidate();
             btnBlocks.Invalidate();
-            btnRandom.Enabled = snap != null;
+            bool ed = editing != null;
+            btnRandom.Enabled = snap != null && !ed;
+            btnTemplates.Enabled = snap != null && !ed;
             btnUndo.Enabled = undo != null;
+            btnUndo.Visible = !ed;
+            btnCancelEdit.Visible = ed;
+            btnApply.Text = ed ? "Guardar plantilla" : "Aplicar";
+            btnApply.Width = ed ? 200 : 150;
+            foreach (Control mc in monFlow.Controls) mc.Enabled = !ed; // mientras se configura una plantilla no se cambia de pantalla
+            lblSteps.Text = ed
+                ? "Configurando la plantilla «" + (editing.Initial ? "Plantilla inicial" : editing.Name) + "» de la Pantalla " + editing.Screen +
+                  ": marca los huecos y pulsa Guardar plantilla."
+                : StepsText;
 
             int total = 0;
             for (int c = 0; c < Cats.Count; c++)
@@ -830,6 +1068,7 @@ namespace Organizador
 
         void Apply()
         {
+            if (editing != null) { SaveEditing(); return; }
             if (snap == null || mode == MODE_NONE) return;
             DesktopSnapshot s = ReadFresh();
             if (s == null) return;
@@ -844,39 +1083,57 @@ namespace Organizador
             }
 
             List<Placement> moves = new List<Placement>();
-            if (mode == MODE_GRID)
+            string error, warn, unmoved;
+            BuildMoves(s, owner, mode, sortKey, sortDesc, moves, out error, out warn, out unmoved);
+            if (error.Length > 0)
             {
-                List<int> cells = CellsOf(Cats.All);
-                List<DesktopItem> items = SortedItems(s.Items, SLOT_GRID);
+                MessageBox.Show(this, error, "Faltan huecos", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (warn.Length > 0 &&
+                MessageBox.Show(this, "Faltan huecos en algunos grupos:\n\n" + warn + "\n¿Continuar de todos modos?",
+                    "Organizador", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            Commit(s, moves, "Listo: " + moves.Count + " iconos colocados en la Pantalla " + s.Monitor.Number + ".");
+        }
+
+        /// <summary>Calcula a dónde va cada icono según una disposición (huecos marcados + criterios de orden).
+        /// Se usa tanto al pulsar Aplicar como al establecer una plantilla.</summary>
+        void BuildMoves(DesktopSnapshot s, int[] own, int modeValue, int[] sKey, bool[] sDesc,
+                        List<Placement> moves, out string error, out string warn, out string unmoved)
+        {
+            error = "";
+            warn = "";
+            unmoved = "";
+            if (modeValue == MODE_GRID)
+            {
+                List<int> cells = CellsIn(own, s.Cols, s.Rows, Cats.All);
+                List<DesktopItem> items = SortedItems(s.Items, SLOT_GRID, sKey, sDesc);
                 if (cells.Count < items.Count)
                 {
-                    MessageBox.Show(this,
-                        "Has marcado " + cells.Count + " huecos pero tienes " + items.Count + " iconos.\nMarca " +
-                        (items.Count - cells.Count) + " huecos más.", "Faltan huecos", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    error = "Hay " + cells.Count + " huecos marcados pero tienes " + items.Count + " iconos.\nHacen falta " +
+                            (items.Count - cells.Count) + " huecos más.";
                     return;
                 }
                 for (int i = 0; i < items.Count; i++) AddMove(moves, items[i], cells[i], s.Cols);
+                return;
             }
-            else
+
+            for (int c = 0; c < Cats.Count; c++)
             {
-                string warn = "";
-                for (int c = 0; c < Cats.Count; c++)
+                List<int> cells = CellsIn(own, s.Cols, s.Rows, c);
+                List<DesktopItem> items = SortedItems(s.Items, c, sKey, sDesc);
+                if (cells.Count == 0)
                 {
-                    List<int> cells = CellsOf(c);
-                    if (cells.Count == 0) continue;
-                    List<DesktopItem> items = SortedItems(s.Items, c);
-                    if (cells.Count < items.Count)
-                        warn += "• " + Cats.Names[c] + ": " + cells.Count + " huecos para " + items.Count +
-                                " iconos (" + (items.Count - cells.Count) + " se quedarán donde están)\n";
-                    int k = Math.Min(cells.Count, items.Count);
-                    for (int i = 0; i < k; i++) AddMove(moves, items[i], cells[i], s.Cols);
+                    if (items.Count > 0) unmoved += (unmoved.Length > 0 ? ", " : "") + Cats.Names[c] + " (" + items.Count + ")";
+                    continue;
                 }
-                if (warn.Length > 0 &&
-                    MessageBox.Show(this, "Faltan huecos en algunos grupos:\n\n" + warn + "\n¿Continuar de todos modos?",
-                        "Organizador", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                    return;
+                if (cells.Count < items.Count)
+                    warn += "• " + Cats.Names[c] + ": " + cells.Count + " huecos para " + items.Count +
+                            " iconos (" + (items.Count - cells.Count) + " se quedarán donde están)\n";
+                int k = Math.Min(cells.Count, items.Count);
+                for (int i = 0; i < k; i++) AddMove(moves, items[i], cells[i], s.Cols);
             }
-            Commit(s, moves, "Listo: " + moves.Count + " iconos colocados en la Pantalla " + s.Monitor.Number + ".");
         }
 
         static void AddMove(List<Placement> moves, DesktopItem it, int cellIndex, int cols)

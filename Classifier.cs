@@ -7,8 +7,12 @@ using System.Text;
 namespace Organizador
 {
     /// <summary>
-    /// Decide a qué categoría pertenece cada icono del escritorio mirando la extensión,
-    /// el destino de los accesos directos (.lnk / .url) y algunas pistas de nombre/ruta.
+    /// Decide a qué categoría pertenece cada icono del escritorio mirando la extensión y el destino
+    /// de los accesos directos (.lnk / .url).
+    ///
+    /// Categorías: Imágenes, Carpetas, Ejecutables, Documentos, Navegadores y Otros.
+    /// "Ejecutables" agrupa programas, juegos, lanzadores de juegos, instaladores, scripts de cualquier
+    /// lenguaje y archivos de código; así no se mezclan con las demás categorías.
     /// </summary>
     public static class Classifier
     {
@@ -47,9 +51,17 @@ namespace Organizador
             ".odt", ".ods", ".odp", ".rtf", ".md", ".epub", ".json", ".xml", ".log", ".html", ".htm", ".tex"
         };
 
-        static readonly HashSet<string> ProgExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        // Ejecutables: programas, instaladores, scripts de cualquier lenguaje y código fuente
+        static readonly HashSet<string> ExecExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".exe", ".msi", ".bat", ".cmd", ".ps1", ".com", ".jar", ".appref-ms", ".scr", ".msix"
+            // programas e instaladores
+            ".exe", ".msi", ".msix", ".appx", ".com", ".scr", ".cpl", ".appref-ms", ".jar",
+            // scripts de sistema
+            ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".wsf", ".wsh", ".sh", ".bash", ".zsh", ".ahk", ".au3",
+            // scripts y código de cualquier lenguaje
+            ".py", ".pyw", ".js", ".jse", ".mjs", ".ts", ".tsx", ".jsx", ".rb", ".pl", ".php", ".lua", ".r", ".tcl",
+            ".groovy", ".kts", ".kt", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".swift", ".dart",
+            ".sql", ".asm"
         };
 
         static readonly HashSet<string> BrowserExe = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -58,28 +70,14 @@ namespace Organizador
             "chromium", "waterfox", "librewolf", "thorium", "safari", "maxthon", "palemoon"
         };
 
-        static readonly string[] BrowserNames = new string[]
+        static readonly string[] BrowserPhrases = new string[]
         {
-            "google chrome", "microsoft edge", "firefox", "brave", "opera", "vivaldi", "chromium",
-            "internet explorer", "waterfox", "librewolf", "tor browser"
+            "google chrome", "microsoft edge", "internet explorer", "tor browser", "opera gx"
         };
 
-        static readonly string[] GamePaths = new string[]
+        static readonly string[] BrowserWords = new string[]
         {
-            "\\steamapps\\", "\\epic games\\", "\\gog galaxy\\games\\", "\\gog games\\", "\\riot games\\",
-            "\\origin games\\", "\\ea games\\", "\\xboxgames\\", "\\ubisoft game launcher\\games\\", "\\games\\"
-        };
-
-        static readonly string[] GameExe = new string[]
-        {
-            "steam", "epicgameslauncher", "goggalaxy", "galaxyclient", "battle.net", "riotclientservices",
-            "eadesktop", "upc", "xboxapp"
-        };
-
-        static readonly string[] GameNames = new string[]
-        {
-            "steam", "epic games", "gog galaxy", "battle.net", "riot client", "league of legends", "valorant",
-            "minecraft", "fortnite", "ubisoft connect", "ea app", "xbox"
+            "chrome", "firefox", "brave", "opera", "vivaldi", "chromium", "waterfox", "librewolf"
         };
 
         /// <summary>Categoría de un icono a partir de su nombre y de su ruta real (vacía en iconos del sistema).</summary>
@@ -88,8 +86,6 @@ namespace Organizador
             if (string.IsNullOrEmpty(path)) return Cats.Otros; // Este equipo, Papelera, Panel de control...
             return FromPath(path, displayName);
         }
-
-        // ---------------------------------------------------------------- clasificación
 
         public static int FromPath(string path, string display)
         {
@@ -105,23 +101,22 @@ namespace Organizador
                     {
                         if (string.IsNullOrEmpty(target))
                         {
-                            // Acceso directo a una app de la Tienda / protocolo: miramos el nombre
-                            string d = display.ToLowerInvariant();
-                            if (ContainsAny(d, BrowserNames)) return Cats.Navegadores;
-                            if (ContainsAny(d, GameNames)) return Cats.Juegos;
-                            return Cats.Programas;
+                            // Acceso directo a una app de la Tienda o a un protocolo (juegos, lanzadores...)
+                            if (NameIsBrowser((display ?? "").ToLowerInvariant())) return Cats.Navegadores;
+                            return Cats.Ejecutables;
                         }
                         return FromTarget(target, args, display);
                     }
-                    return Cats.Programas;
+                    return Cats.Ejecutables;
                 }
 
                 if (ext == ".url")
                 {
+                    // Accesos a juegos y lanzadores (Steam, Epic, Ubisoft, GOG, Battle.net) -> Ejecutables
                     string url = ReadUrl(path).ToLowerInvariant();
                     if (url.StartsWith("steam://") || url.Contains("epicgames") || url.StartsWith("uplay://") ||
-                        url.Contains("goggalaxy") || url.StartsWith("battlenet://"))
-                        return Cats.Juegos;
+                        url.Contains("goggalaxy") || url.StartsWith("battlenet://") || url.StartsWith("origin"))
+                        return Cats.Ejecutables;
                     return Cats.Otros;
                 }
 
@@ -142,20 +137,27 @@ namespace Organizador
             string ext = Path.GetExtension(file);
             string noExt = ext.Length > 0 ? file.Substring(0, file.Length - ext.Length) : file;
 
-            if (t.Length > 0 && ext.Length == 0 && Directory.Exists(target)) return Cats.Carpetas;
+            if (t.Length > 0 && Directory.Exists(target)) return Cats.Carpetas;
             if (ImgExt.Contains(ext)) return Cats.Imagenes;
             if (DocExt.Contains(ext)) return Cats.Documentos;
 
             if (BrowserExe.Contains(noExt)) return Cats.Navegadores;
-            if (ContainsAny(d, BrowserNames)) return Cats.Navegadores;
+            if (NameIsBrowser(d) && (ext.Length == 0 || ExecExt.Contains(ext))) return Cats.Navegadores;
 
-            if (a.Contains("steam://") || a.Contains("-applaunch")) return Cats.Juegos;
-            if (ContainsAny(t, GamePaths)) return Cats.Juegos;
-            if (Array.IndexOf(GameExe, noExt) >= 0) return Cats.Juegos;
-            if (ContainsAny(d, GameNames)) return Cats.Juegos;
-
-            if (ProgExt.Contains(ext)) return Cats.Programas;
+            if (ExecExt.Contains(ext)) return Cats.Ejecutables;
+            if (a.Contains("steam://") || a.Contains("-applaunch")) return Cats.Ejecutables; // juegos lanzados por argumentos
             return Cats.Otros;
+        }
+
+        /// <summary>Reconoce navegadores por su nombre completo ("Google Chrome") o por palabras enteras
+        /// ("Opera"), para no confundir "Operation Flashpoint" con un navegador.</summary>
+        static bool NameIsBrowser(string d)
+        {
+            if (ContainsAny(d, BrowserPhrases)) return true;
+            string[] words = d.Split(new char[] { ' ', '-', '_', '.', '(', ')', '[', ']', '!' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string w in words)
+                if (Array.IndexOf(BrowserWords, w) >= 0) return true;
+            return false;
         }
 
         static string LastSegment(string p)

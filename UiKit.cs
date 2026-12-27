@@ -5,6 +5,64 @@ using System.Windows.Forms;
 
 namespace Organizador
 {
+    /// <summary>Paleta de colores del programa, en modo claro u oscuro.</summary>
+    public static class Theme
+    {
+        public static bool Dark;
+        public static Color Bg, Surface, Text, Muted, Line, Header, HeaderMuted, Field;
+        public static Color CellFill, CellLine, ScreenFill, ScreenFrame, Blocked, BlockedDot, IconRing;
+        public static Color ActiveFill, ActiveLine, ActiveText;
+
+        static Theme() { Apply(false); }
+
+        public static void Apply(bool dark)
+        {
+            Dark = dark;
+            if (!dark)
+            {
+                Bg = Color.FromArgb(241, 245, 249);
+                Surface = Color.White;
+                Text = Color.FromArgb(30, 41, 59);
+                Muted = Color.FromArgb(100, 116, 139);
+                Line = Color.FromArgb(203, 213, 225);
+                Header = Color.FromArgb(30, 41, 59);
+                HeaderMuted = Color.FromArgb(148, 163, 184);
+                Field = Color.White;
+                CellFill = Color.White;
+                CellLine = Color.FromArgb(176, 186, 204);
+                ScreenFill = Color.FromArgb(226, 232, 242);
+                ScreenFrame = Color.FromArgb(30, 41, 59);
+                Blocked = Color.FromArgb(205, 205, 208);
+                BlockedDot = Color.FromArgb(105, 105, 105);
+                IconRing = Color.FromArgb(120, 110, 110, 120);
+                ActiveFill = Color.FromArgb(130, 200, 255);
+                ActiveLine = Color.FromArgb(25, 118, 210);
+                ActiveText = Color.FromArgb(10, 40, 110);
+            }
+            else
+            {
+                Bg = Color.FromArgb(15, 23, 42);
+                Surface = Color.FromArgb(30, 41, 59);
+                Text = Color.FromArgb(226, 232, 240);
+                Muted = Color.FromArgb(148, 163, 184);
+                Line = Color.FromArgb(51, 65, 85);
+                Header = Color.FromArgb(2, 6, 23);
+                HeaderMuted = Color.FromArgb(148, 163, 184);
+                Field = Color.FromArgb(51, 65, 85);
+                CellFill = Color.FromArgb(38, 50, 72);
+                CellLine = Color.FromArgb(71, 85, 105);
+                ScreenFill = Color.FromArgb(20, 30, 50);
+                ScreenFrame = Color.FromArgb(100, 116, 139);
+                Blocked = Color.FromArgb(71, 85, 105);
+                BlockedDot = Color.FromArgb(203, 213, 225);
+                IconRing = Color.FromArgb(150, 148, 163, 184);
+                ActiveFill = Color.FromArgb(59, 115, 220);
+                ActiveLine = Color.FromArgb(147, 197, 253);
+                ActiveText = Color.White;
+            }
+        }
+    }
+
     /// <summary>
     /// Botón con esquinas redondeadas y varios estilos: relleno de color (acción principal o modo activo),
     /// contorno (secundario), marcado (elemento elegido), franja de color lateral (categorías)
@@ -22,10 +80,6 @@ namespace Organizador
 
         bool hover, down;
         Font boldFont, subFont;
-
-        static readonly Color Ink = Color.FromArgb(30, 41, 59);
-        static readonly Color Muted = Color.FromArgb(100, 116, 139);
-        static readonly Color Line = Color.FromArgb(203, 213, 225);
 
         public UiButton()
         {
@@ -85,11 +139,12 @@ namespace Organizador
             Color bg, fg, border;
             float bw = 1f;
 
+            bool dk = Theme.Dark;
             if (!Enabled)
             {
-                bg = Color.FromArgb(236, 239, 244);
-                fg = Color.FromArgb(150, 160, 175);
-                border = Color.FromArgb(222, 227, 235);
+                bg = dk ? Color.FromArgb(36, 47, 66) : Color.FromArgb(236, 239, 244);
+                fg = dk ? Color.FromArgb(100, 116, 139) : Color.FromArgb(150, 160, 175);
+                border = dk ? Color.FromArgb(51, 65, 85) : Color.FromArgb(222, 227, 235);
             }
             else if (Filled)
             {
@@ -99,16 +154,17 @@ namespace Organizador
             }
             else if (Marked)
             {
-                bg = Mix(Color.White, Accent, 0.13f);
-                fg = Ink;
+                bg = Mix(Theme.Surface, Accent, dk ? 0.32f : 0.13f);
+                fg = Theme.Text;
                 border = Accent;
                 bw = 2f;
             }
             else
             {
-                bg = down ? Mix(Color.White, Accent, 0.16f) : (hover ? Mix(Color.White, Accent, 0.07f) : Color.White);
-                fg = Ink;
-                border = hover ? Mix(Line, Accent, 0.5f) : Line;
+                bg = down ? Mix(Theme.Surface, Accent, dk ? 0.34f : 0.16f)
+                          : (hover ? Mix(Theme.Surface, Accent, dk ? 0.20f : 0.07f) : Theme.Surface);
+                fg = Theme.Text;
+                border = hover ? Mix(Theme.Line, Accent, 0.5f) : Theme.Line;
             }
 
             using (GraphicsPath path = Round(r, 10))
@@ -117,7 +173,7 @@ namespace Organizador
                 if (!Stripe.IsEmpty)
                 {
                     g.SetClip(path);
-                    using (Brush sb = new SolidBrush(Enabled ? Stripe : Color.FromArgb(200, 205, 214)))
+                    using (Brush sb = new SolidBrush(Enabled ? Stripe : Theme.Line))
                         g.FillRectangle(sb, r.X, r.Y, 8, r.Height + 1);
                     g.ResetClip();
                 }
@@ -129,14 +185,14 @@ namespace Organizador
             if (Glyph > 0)
             {
                 DrawMonitor(g, new Rectangle(r.X + 12, r.Y + (r.Height - 28) / 2, 36, 28), Glyph.ToString(),
-                    Enabled && (Marked || Filled) ? Accent : Muted, Marked || Filled);
+                    Enabled && (Marked || Filled) ? (Theme.Dark ? Mix(Accent, Color.White, 0.45f) : Accent) : Theme.Muted, Marked || Filled);
                 left = r.X + 58;
             }
 
             if (boldFont == null || boldFont.Size != Font.Size) boldFont = new Font(Font, FontStyle.Bold);
             if (subFont == null || subFont.Size > Font.Size) subFont = new Font(Font.FontFamily, Math.Max(7f, Font.Size - 1.5f), FontStyle.Regular);
             Font mainFont = (Marked || Filled) ? boldFont : Font;
-            Color subColor = Enabled ? (Filled ? Color.FromArgb(235, 240, 255) : Muted) : fg;
+            Color subColor = Enabled ? (Filled ? Color.FromArgb(235, 240, 255) : Theme.Muted) : fg;
 
             TextFormatFlags fl = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
             int width = r.Right - left - 10;
@@ -167,7 +223,7 @@ namespace Organizador
             Rectangle screen = new Rectangle(r.X, r.Y, r.Width, r.Height - 6);
             using (GraphicsPath p = Round(screen, 4))
             {
-                using (Brush b = new SolidBrush(solid ? color : Color.FromArgb(241, 245, 249))) g.FillPath(b, p);
+                using (Brush b = new SolidBrush(solid ? color : Theme.Bg)) g.FillPath(b, p);
                 using (Pen pen = new Pen(color, 2f)) g.DrawPath(pen, p);
             }
             using (Pen stand = new Pen(color, 2f))
